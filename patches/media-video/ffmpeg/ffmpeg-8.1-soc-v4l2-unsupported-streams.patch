@@ -1,0 +1,81 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] v4l2_m2m_dec: refuse unsupported HEVC and VP9, end after a fatal error
+
+1. Check the HEVC profile against the device's list, as for the other codecs.
+   The check was skipped, so Range Extensions streams (12-bit, 4:2:2, 4:4:4)
+   were accepted: no picture, or an endless loop. Now opening the decoder
+   fails and the caller can use the software decoder at once.
+2. VP9 profile 2 is 10 or 12-bit; refuse more than 10 bits.
+3. After POLLERR the V4L2 queue is dead. The decoder returned an error for
+   every call but never EOF, so a caller that drains until EOF never ended
+   ("V4L2 capture POLLERR" forever at 100 % CPU).
+
+Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc).
+---
+diff --git a/libavcodec/v4l2_context.c b/libavcodec/v4l2_context.c
+index cf4b901..76186e6 100644
+--- a/libavcodec/v4l2_context.c
++++ b/libavcodec/v4l2_context.c
+@@ -651,6 +651,10 @@ get_qbuf(V4L2Context * const ctx, V4L2Buffer ** const ppavbuf, const int timeout
+ 
+         if ((pfd.revents & POLLERR) != 0) {
+             av_log(avctx, AV_LOG_WARNING, "V4L2 %s POLLERR\n", ctx->name);
++            // The queue is dead until the next streamoff. Report the error
++            // once and EOF from then on, or callers that drain until EOF
++            // (ffmpeg does) never return.
++            ctx->done = 1;
+             return AVERROR_UNKNOWN;
+         }
+ 
+diff --git a/libavcodec/v4l2_m2m_dec.c b/libavcodec/v4l2_m2m_dec.c
+index 48c183c..8838280 100644
+--- a/libavcodec/v4l2_m2m_dec.c
++++ b/libavcodec/v4l2_m2m_dec.c
+@@ -812,6 +812,20 @@ avprofile_to_v4l2(const enum AVCodecID codec_id, const int avprofile)
+ //                    V4L2_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_HIGH		= 17,
+             }
+             break;
++        case AV_CODEC_ID_HEVC:
++            switch (avprofile) {
++                case AV_PROFILE_HEVC_MAIN:
++                    return V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN;
++                case AV_PROFILE_HEVC_MAIN_10:
++                    return V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10;
++                case AV_PROFILE_HEVC_MAIN_STILL_PICTURE:
++                    return V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_STILL_PICTURE;
++                default:
++                    // Range extensions (12-bit, 4:2:2, 4:4:4) etc.: V4L2 has
++                    // no profile for them
++                    break;
++            }
++            break;
+         case AV_CODEC_ID_MPEG2VIDEO:
+         case AV_CODEC_ID_MPEG4:
+         case AV_CODEC_ID_VC1:
+@@ -835,6 +849,16 @@ check_profile(AVCodecContext *const avctx, V4L2m2mContext *const s)
+     struct v4l2_querymenu query_menu;
+     uint32_t profile_id;
+ 
++    // VP9 profile 2 is 10 or 12-bit, so the profile doesn't tell. No decoder
++    // format known here has more than 10 bits.
++    if (avctx->codec_id == AV_CODEC_ID_VP9) {
++        const AVPixFmtDescriptor * const desc = av_pix_fmt_desc_get(avctx->pix_fmt);
++        if (desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL) && desc->comp[0].depth > 10) {
++            av_log(avctx, AV_LOG_VERBOSE, "%d-bit VP9 not supported\n", desc->comp[0].depth);
++            return AVERROR(ENOENT);
++        }
++    }
++
+     // An unset profile is almost certainly zero or -99 - do not reject
+     if (avctx->profile <= 0) {
+         av_log(avctx, AV_LOG_VERBOSE, "Profile %d <= 0 - check skipped\n", avctx->profile);
+@@ -852,6 +876,9 @@ check_profile(AVCodecContext *const avctx, V4L2m2mContext *const s)
+         case AV_CODEC_ID_H264:
+             profile_id = V4L2_CID_MPEG_VIDEO_H264_PROFILE;
+             break;
++        case AV_CODEC_ID_HEVC:
++            profile_id = V4L2_CID_MPEG_VIDEO_HEVC_PROFILE;
++            break;
+         case AV_CODEC_ID_VP8:
+             profile_id = V4L2_CID_MPEG_VIDEO_VP8_PROFILE;
+             break;

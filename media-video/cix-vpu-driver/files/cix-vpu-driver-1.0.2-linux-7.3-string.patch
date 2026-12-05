@@ -1,0 +1,27 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] mvx_ext_v4l2: include linux/string.h, use strscpy
+
+Kernel 7.3 no longer pulls <linux/string.h> into this file through other
+headers, so strncpy is undeclared and the build fails. Include it directly
+and use strscpy, which always terminates the device name.
+---
+--- a/driver/if/v4l2/mvx_ext_v4l2.c	2026-11-29 19:35:47.752749773 +0100
++++ b/driver/if/v4l2/mvx_ext_v4l2.c	2026-11-29 19:35:47.761371323 +0100
+@@ -56,6 +56,8 @@
+ #include "mvx_v4l2_fops.h"
+ #include "mvx_log_group.h"
+ 
++#include <linux/string.h>
++
+ static const struct v4l2_file_operations mvx_v4l2_fops = {
+     .owner          = THIS_MODULE,
+     .open           = mvx_v4l2_open,
+@@ -122,7 +124,7 @@
+                 V4L2_CAP_VIDEO_M2M_MPLANE |
+                 V4L2_CAP_EXT_PIX_FORMAT |
+                 V4L2_CAP_STREAMING;
+-    strncpy(ext->vdev.name, name, sizeof(ext->vdev.name));
++    strscpy(ext->vdev.name, name, sizeof(ext->vdev.name));
+ 
+     video_set_drvdata(&ext->vdev, ext);
+ 

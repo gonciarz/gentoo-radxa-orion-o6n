@@ -1,0 +1,13 @@
+Fix linlon-dp include paths for builds with O= (separate build folder).
+
+Since Linux 6.9, $(src) is already the full source path in builds with O=,
+so $(srctree)/$(src) gives the source path twice and include/ is not found.
+-I $(src) works for both in-tree builds and builds with O=.
+
+--- a/drivers/gpu/drm/cix/linlon-dp/Makefile
++++ b/drivers/gpu/drm/cix/linlon-dp/Makefile
+@@ -4,2 +4,2 @@
+-    -I $(srctree)/$(src)/include \
+-    -I $(srctree)/$(src)
++    -I $(src)/include \
++    -I $(src)

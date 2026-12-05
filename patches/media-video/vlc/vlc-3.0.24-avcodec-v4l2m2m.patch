@@ -1,0 +1,101 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] avcodec: use FFmpeg's V4L2 m2m decoders as hardware decoders on Linux
+
+Stateful V4L2 memory-to-memory decoders (the video units of many Arm SoCs:
+CIX P1, Raspberry Pi, Rockchip, Amlogic, ...) are exposed by FFmpeg as
+separate decoders, <codec>_v4l2m2m. They are not hwaccels, so VLC never picks
+them: the avcodec module asks for the default decoder of a codec, which is the
+software one, and dav1d takes AV1 first. The only way was --avcodec-codec with
+one decoder name, which fits a single codec.
+
+The "ffmpeghw" submodule (priority above dav1d and avcodec) is used only on
+Windows (D3D AV1). On Linux, let it try the v4l2m2m wrapper of the stream's
+codec. If FFmpeg has none, or no V4L2 device accepts the stream, opening fails
+and VLC falls back to the next decoder as before. --avcodec-hw=none turns it
+off. Frames come in system memory (NV12), as with --avcodec-codec.
+
+Tested on the CIX P1 (Radxa Orion O6N): H.264, HEVC, VP8, VP9, AV1.
+---
+diff --git a/modules/codec/avcodec/video.c b/modules/codec/avcodec/video.c
+index 3b32987..db44aad 100644
+--- a/modules/codec/avcodec/video.c
++++ b/modules/codec/avcodec/video.c
+@@ -35,6 +35,7 @@
+ #include <vlc_cpu.h>
+ #include <vlc_atomic.h>
+ #include <assert.h>
++#include <string.h>
+ 
+ #include <libavcodec/avcodec.h>
+ #include <libavutil/mem.h>
+@@ -803,6 +804,70 @@ int InitVideoHwDec( vlc_object_t *obj )
+ failed:
+     avcodec_free_context( &p_context );
+     free(p_sys);
++#elif defined(__linux__) && LIBAVCODEC_VERSION_CHECK( 58, 10, 100 )
++    /* Stateful V4L2 memory-to-memory decoders (the video decoding units of
++     * many Arm SoCs), through FFmpeg's <codec>_v4l2m2m wrappers. They decode
++     * in hardware without an hwaccel, so the generic module, which asks
++     * FFmpeg for the default (software) decoder, never picks them. Try them
++     * here, before the software decoders; if FFmpeg has no such wrapper for
++     * the codec or no V4L2 device takes the stream, opening fails and the
++     * next decoder is used. --avcodec-hw=none turns this off. */
++    decoder_t *p_dec = (decoder_t *)obj;
++
++    char *hw = var_InheritString( p_dec, "avcodec-hw" );
++    bool off = hw != NULL && !strcmp( hw, "none" );
++    free( hw );
++    if( off )
++        return VLC_EGENERIC;
++
++    unsigned i_codec_id;
++    const char *psz_namecodec;
++    if( !GetFfmpegCodec( VIDEO_ES, p_dec->fmt_in.i_codec,
++                         &i_codec_id, &psz_namecodec ) )
++        return VLC_EGENERIC;
++
++    vlc_init_avcodec( obj );
++
++    const AVCodec *p_codec;
++    void *it = NULL;
++    while( (p_codec = av_codec_iterate( &it )) != NULL )
++        if( av_codec_is_decoder( p_codec ) && p_codec->id == i_codec_id &&
++            p_codec->wrapper_name != NULL &&
++            !strcmp( p_codec->wrapper_name, "v4l2m2m" ) )
++            break;
++    if( p_codec == NULL )
++        return VLC_EGENERIC;
++
++    AVCodecContext *p_context = avcodec_alloc_context3( p_codec );
++    if( unlikely(p_context == NULL) )
++        return VLC_ENOMEM;
++    p_context->debug = var_InheritInteger( p_dec, "avcodec-debug" );
++    p_context->opaque = p_dec;
++
++    decoder_sys_t *p_sys = calloc( 1, sizeof(*p_sys) );
++    if( unlikely(p_sys == NULL) )
++    {
++        avcodec_free_context( &p_context );
++        return VLC_ENOMEM;
++    }
++
++    p_dec->p_sys = p_sys;
++    p_sys->p_context = p_context;
++    p_sys->p_codec = p_codec;
++    p_sys->profile = -1;
++    p_sys->level = -1;
++    p_sys->b_hardware_only = false; /* frames come in system memory */
++
++    /* the wrapper does not use FFmpeg's threads */
++    var_Create( p_dec, "avcodec-threads", VLC_VAR_INTEGER );
++    var_SetInteger( p_dec, "avcodec-threads", 1 );
++
++    msg_Dbg( p_dec, "trying V4L2 decoder %s", p_codec->name );
++    int ret = InitVideoDecCommon( p_dec );
++    var_Destroy( p_dec, "avcodec-threads" );
++    if( ret != VLC_SUCCESS )
++        msg_Dbg( p_dec, "V4L2 decoder %s not usable", p_codec->name );
++    return ret;
+ #endif
+     return VLC_EGENERIC;
+ }

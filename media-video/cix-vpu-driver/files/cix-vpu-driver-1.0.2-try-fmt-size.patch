@@ -1,0 +1,44 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] mvx_session: TRY_FMT keeps the frame size while the stream size is unknown
+
+For a decoder, try_format() sets the capture (frame) size to the size of
+the input format. FFmpeg's v4l2m2m (with the LibreELEC/RPi patches, Gentoo
+USE=soc) sets the bitstream format without a size, then asks TRY_FMT for
+frames of the coded size and refuses anything smaller, so every capture
+format fails ("TRY_FMT returned incompatible size", "No usable formats").
+S_FMT already keeps the requested size below 144x144 (reset_resolution);
+do the same for TRY_FMT, without changing the session.
+---
+--- a/driver/if/mvx_session.c	2026-11-29 19:46:15.153215457 +0100
++++ b/driver/if/mvx_session.c	2026-11-29 19:46:15.201502391 +0100
+@@ -3861,8 +3861,28 @@
+                unsigned int *size,
+                bool *interlaced)
+ {
+-    return try_format(session, dir, format, width, height, nplanes,
+-              stride, size, interlaced);
++    unsigned int orig_width = session->orig_width;
++    unsigned int orig_height = session->orig_height;
++    int ret;
++
++    /*
++     * Before the stream size is known (no input format with a size yet),
++     * keep the requested frame size, the same rule S_FMT follows in
++     * reset_resolution(). Otherwise TRY_FMT on the capture port answers 0x0,
++     * and clients that check the answer (FFmpeg's v4l2m2m) give up.
++     */
++    if (dir == MVX_DIR_OUTPUT && (orig_width < 144 || orig_height < 144)) {
++        session->orig_width = *width;
++        session->orig_height = *height;
++    }
++
++    ret = try_format(session, dir, format, width, height, nplanes,
++             stride, size, interlaced);
++
++    session->orig_width = orig_width;
++    session->orig_height = orig_height;
++
++    return ret;
+ }
+ 
+ int mvx_session_set_format(struct mvx_session *session,

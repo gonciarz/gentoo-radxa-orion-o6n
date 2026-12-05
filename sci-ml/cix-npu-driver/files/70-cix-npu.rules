@@ -1,0 +1,2 @@
+# o6n: the NPU device only for the video group (the driver itself sets 0666)
+KERNEL=="aipu", SUBSYSTEM=="misc", GROUP="video", MODE="0660"

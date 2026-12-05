@@ -1,0 +1,41 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] ozone: convert BT.709 video with BT.709, except on ChromeOS
+
+Pictures from a hardware decoder are converted to RGB by the GL driver, which
+gets a hint for the colour matrix. Limited-range BT.709, so nearly all HD
+video, gets the BT.601 hint, to match the overlays of ChromeOS devices. On
+desktop Linux the colours are wrong: an area that is (0, 216, 0) with software
+decoding is (0, 255, 1) with hardware decoding.
+
+Keep that workaround for ChromeOS only.
+---
+--- a/ui/ozone/common/native_pixmap_egl_binding.cc	2026-12-04 10:01:22.878758711 +0100
++++ b/ui/ozone/common/native_pixmap_egl_binding.cc	2026-12-04 10:01:22.924866088 +0100
+@@ -10,6 +10,7 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "base/notreached.h"
+ #include "base/numerics/safe_conversions.h"
++#include "build/build_config.h"
+ #include "ui/gfx/linux/drm_util_linux.h"
+ #include "ui/gl/gl_bindings.h"
+ #include "ui/gl/gl_surface_egl.h"
+@@ -160,13 +161,16 @@ bool NativePixmapEGLBinding::InitializeF
+         attrs.push_back(EGL_ITU_REC2020_EXT);
+         break;
+       case gfx::ColorSpace::MatrixID::BT709:
++#if BUILDFLAG(IS_CHROMEOS)
+         // Full-range frames are not promoted to overlays, so they don't need
+         // the DRM/KMS BT.601 workaround below.
+-        if (color_space.GetRangeID() == gfx::ColorSpace::RangeID::FULL) {
+-          attrs.push_back(EGL_ITU_REC709_EXT);
++        if (color_space.GetRangeID() != gfx::ColorSpace::RangeID::FULL) {
++          attrs.push_back(EGL_ITU_REC601_EXT);
+           break;
+         }
+-        [[fallthrough]];
++#endif
++        attrs.push_back(EGL_ITU_REC709_EXT);
++        break;
+       default:
+         attrs.push_back(EGL_ITU_REC601_EXT);
+     }

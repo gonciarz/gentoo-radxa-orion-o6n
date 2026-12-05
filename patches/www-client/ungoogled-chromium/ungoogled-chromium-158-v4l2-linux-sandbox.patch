@@ -1,0 +1,72 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] gpu sandbox: allow V4L2 codecs on desktop Linux
+
+With use_v4l2_codec=true the decoder looks for /dev/video0..255 on Linux, but
+the GPU process may open V4L2 devices only on ChromeOS (/dev/video-dec*) and
+Chromecast. So no decoder is found once the sandbox is on.
+
+Allow the memory-to-memory devices. They are looked up before the sandbox
+starts, so webcams stay blocked.
+---
+--- a/content/common/gpu_pre_sandbox_hook_linux.cc	2026-12-03 00:20:20.996844816 +0100
++++ b/content/common/gpu_pre_sandbox_hook_linux.cc	2026-12-03 00:20:20.996941937 +0100
+@@ -38,6 +38,11 @@
+ #include "sandbox/policy/linux/sandbox_linux.h"
+ 
+ #if BUILDFLAG(USE_V4L2_CODEC)
++#include <fcntl.h>
++#include <linux/videodev2.h>
++#include <sys/ioctl.h>
++
++#include "base/posix/eintr_wrapper.h"
+ #include "media/gpu/v4l2/v4l2_device.h"
+ #endif
+ 
+@@ -115,6 +120,34 @@
+   }
+ }
+ 
++#if BUILDFLAG(USE_V4L2_CODEC)
++// On desktop Linux, V4L2 decoders are plain /dev/videoN nodes, next to webcams
++// and other capture devices. Runs before the sandbox starts: allow only the
++// memory-to-memory devices (codecs, scalers).
++void AddLinuxV4L2M2MPermissions(
++    std::vector<BrokerFilePermission>* permissions) {
++  constexpr int kMaxDevices = 64;
++  for (int i = 0; i < kMaxDevices; ++i) {
++    const std::string path = base::StringPrintf("/dev/video%d", i);
++    base::ScopedFD fd(
++        HANDLE_EINTR(open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC)));
++    if (!fd.is_valid()) {
++      continue;
++    }
++    struct v4l2_capability caps = {};
++    if (HANDLE_EINTR(ioctl(fd.get(), VIDIOC_QUERYCAP, &caps)) != 0) {
++      continue;
++    }
++    const uint32_t device_caps = (caps.capabilities & V4L2_CAP_DEVICE_CAPS)
++                                     ? caps.device_caps
++                                     : caps.capabilities;
++    if (device_caps & (V4L2_CAP_VIDEO_M2M | V4L2_CAP_VIDEO_M2M_MPLANE)) {
++      permissions->push_back(BrokerFilePermission::ReadWrite(path));
++    }
++  }
++}
++#endif  // BUILDFLAG(USE_V4L2_CODEC)
++
+ void AddV4L2GpuPermissions(
+     std::vector<BrokerFilePermission>* permissions,
+     const sandbox::policy::SandboxSeccompBPF::Options& options) {
+@@ -668,6 +701,12 @@
+     }
+   }
+ 
++#if BUILDFLAG(USE_V4L2_CODEC)
++  if (UseV4L2Codec(options)) {
++    AddLinuxV4L2M2MPermissions(&permissions);
++  }
++#endif
++
+   AddStandardGpuPermissions(&permissions);
+   return permissions;
+ }

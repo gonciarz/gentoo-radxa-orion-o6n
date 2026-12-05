@@ -1,0 +1,86 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] mvx: don't allocate more decoded frames than the VPU can map
+
+The frame buffer region of the VPU is 2 GB. 20 buffers of 8K P010 (FFmpeg's
+default number) fill it, and the firmware finds no room for its own reference
+frames: "Failed to find memory region for RPC alloc", "mve_mem_alloc". With up
+to 14 buffers the same stream decodes correctly.
+
+The driver calculates buffer_max already, but
+only reports it through a control. Apply it in queue_setup(), with a margin of
+two frames, as V4L2 allows; REQBUFS returns the number the program got.
+
+Only for MMAP buffers, which the driver allocates. With DMABUF a buffer is just
+a slot for a program's own memory; Chromium always asks for 32 (VIDEO_MAX_FRAME)
+and gives up when it gets fewer.
+---
+diff --git a/driver/if/mvx_session.c b/driver/if/mvx_session.c
+index ea9c598..7e4b895 100755
+--- a/driver/if/mvx_session.c
++++ b/driver/if/mvx_session.c
+@@ -4638,6 +4638,24 @@ static void mvx_update_bitdepth(struct mvx_session *session, uint32_t bitdepth)
+     return;
+ }
+ 
++/*
++ * How many linear output frames fit into the VPU's frame buffer region (2 GB).
++ * rest_frame_map_size leaves room for the firmware's reference frames; keep two
++ * more frames free for its other buffers and for fragmentation.
++ */
++static uint32_t planar_buffer_max(struct mvx_session_port *p, uint32_t frame_size,
++                  uint32_t min_count)
++{
++    uint32_t n;
++
++    /* nothing known about the stream yet */
++    if (frame_size == 0 || p->rest_frame_map_size == 0)
++        return VIDEO_MAX_FRAME;
++    n = p->rest_frame_map_size / frame_size;
++    return clamp_t(uint32_t, n > 2 ? n - 2 : n, max_t(uint32_t, min_count, p->buffer_min_planar),
++               VIDEO_MAX_FRAME);
++}
++
+ static void mvx_handle_seq_param(struct mvx_session *session, struct mvx_fw_msg *msg)
+ {
+     struct mvx_session_port *p = &session->port[MVX_DIR_OUTPUT];
+@@ -4729,8 +4747,7 @@ static void mvx_handle_seq_param(struct mvx_session *session, struct mvx_fw_msg
+             frame_size += tmp_size[i];
+         // keep buffer_min from firmware to ensure decode will not block
+         // when buffer_max got from VA region is too small
+-        p->buffer_max = clamp_t(uint32_t, p->rest_frame_map_size / frame_size,
+-                msg->seq_param.planar.buffers_min, VIDEO_MAX_FRAME);
++        p->buffer_max = planar_buffer_max(p, frame_size, msg->seq_param.planar.buffers_min);
+     }
+ 
+     if (p->in_port_changing == true)
+@@ -7031,8 +7048,7 @@ void mvx_session_update_buffer_count(struct mvx_session *session,
+     uint32_t frame_size = 0;
+     for (i = 0; i < port->nplanes; ++i)
+         frame_size += port->size[i];
+-    port->buffer_max = clamp_t(uint32_t, port->rest_frame_map_size / frame_size,
+-            1, VIDEO_MAX_FRAME);
++    port->buffer_max = planar_buffer_max(port, frame_size, 1);
+     port->buffer_min = min(port->buffer_min, port->buffer_max);
+ }
+ 
+diff --git a/driver/if/v4l2/mvx_v4l2_vidioc.c b/driver/if/v4l2/mvx_v4l2_vidioc.c
+index 86d312f..4b1b3d2 100755
+--- a/driver/if/v4l2/mvx_v4l2_vidioc.c
++++ b/driver/if/v4l2/mvx_v4l2_vidioc.c
+@@ -396,6 +396,16 @@ static int queue_setup(struct vb2_queue *q,
+         (port->width == 0 || port->height == 0))
+         *buf_cnt = 1;
+ 
++    /*
++     * REQBUFS (MMAP) for decoded frames: don't allocate more than fit into the VPU's
++     * address space next to the firmware's own frames, or the firmware fails
++     * with "mve_mem_alloc" (8K 10-bit with 16 and more buffers).
++     */
++    if (vport->dir == MVX_DIR_OUTPUT && *plane_cnt == 0 &&
++        mvx_is_frame(port->format) != false && !mvx_is_afbc(port->format) &&
++        q->memory == VB2_MEMORY_MMAP && port->buffer_max != 0)
++        *buf_cnt = min_t(unsigned int, *buf_cnt, port->buffer_max);
++
+     /* Chromium requests 2 bufs for OUTPUT queue when decoding VP8. VP9
+      * and AV1, but this is not enough for decoding. So we set a minimal
+      * buf count 8 here.

@@ -1,0 +1,79 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] PDMFactory: prefer system FFmpeg before ffvpx when it has V4L2 m2m decoders
+
+ffvpx has no V4L2 m2m decoders. In the RDD process it comes before the
+system FFmpeg PDM, takes VP8/VP9/AV1, fails its hardware init ("No
+appropriate v4l2 codec found") and decodes them in software, so the system
+FFmpeg's vp8/vp9/av1_v4l2m2m decoders are never used. Firefox 153 ESR used
+them; 161 does not.
+
+Do for V4L2 what is already done for Vulkan: insert the system FFmpeg PDM
+before ffvpx when hardware video decoding is allowed and the system FFmpeg
+provides a V4L2 m2m decoder for one of the codecs ffvpx would take. Builds
+without MOZ_ENABLE_V4L2 are unchanged.
+---
+diff --git a/dom/media/platforms/PDMFactory.cpp b/dom/media/platforms/PDMFactory.cpp
+index e074da3..8b2a2e5 100644
+--- a/dom/media/platforms/PDMFactory.cpp
++++ b/dom/media/platforms/PDMFactory.cpp
+@@ -670,10 +670,16 @@ void PDMFactory::CreateRddPDMs() {
+     const bool preferSystemForVulkan =
+         gfx::gfxVars::CanUseVulkanHardwareVideoDecoding() &&
+         FFmpegRuntimeLinker::PreferSystemFFmpegForVulkan();
+-    PDM_INIT_LOG("Insert system FFmpeg before ffvpx: {}",
+-                 preferSystemForVulkan);
++    // The same for V4L2: ffvpx has no V4L2 m2m decoders and would take
++    // VP8/VP9/AV1 first and decode them in software.
++    const bool preferSystemForV4L2 =
++        gfx::gfxVars::CanUseHardwareVideoDecoding() &&
++        FFmpegRuntimeLinker::PreferSystemFFmpegForV4L2();
++    PDM_INIT_LOG("Insert system FFmpeg before ffvpx: {} (Vulkan {}, V4L2 {})",
++                 preferSystemForVulkan || preferSystemForV4L2,
++                 preferSystemForVulkan, preferSystemForV4L2);
+     if (!StartupPDM(FFmpegRuntimeLinker::CreateDecoder(),
+-                    preferSystemForVulkan)) {
++                    preferSystemForVulkan || preferSystemForV4L2)) {
+       mFailureFlags += GetFailureFlagBasedOnFFmpegStatus(
+           FFmpegRuntimeLinker::LinkStatusCode());
+     }
+diff --git a/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.cpp b/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.cpp
+index c854f34..4584cc0 100644
+--- a/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.cpp
++++ b/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.cpp
+@@ -206,6 +206,24 @@ bool FFmpegRuntimeLinker::PreferSystemFFmpegForVulkan() {
+       media_hardware_video_decoding_vulkan_prefer_system_ffmpeg();
+ }
+ 
++/* static */
++bool FFmpegRuntimeLinker::PreferSystemFFmpegForV4L2() {
++#ifdef MOZ_ENABLE_V4L2
++  // ffvpx has no V4L2 m2m decoders. When it comes first it takes VP8, VP9 and
++  // AV1 and, as its hardware init fails, decodes them in software, so the
++  // system FFmpeg's <codec>_v4l2m2m decoders are never used for them.
++  if (!Init() || !sLibAV.avcodec_find_decoder_by_name) {
++    return false;
++  }
++  for (const char* name : {"av1_v4l2m2m", "vp9_v4l2m2m", "vp8_v4l2m2m"}) {
++    if (sLibAV.avcodec_find_decoder_by_name(name)) {
++      return true;
++    }
++  }
++#endif
++  return false;
++}
++
+ /* static */
+ already_AddRefed<PlatformDecoderModule> FFmpegRuntimeLinker::CreateDecoder() {
+   if (!Init()) {
+diff --git a/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.h b/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.h
+index 6a12e7b..e8799a4 100644
+--- a/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.h
++++ b/dom/media/platforms/ffmpeg/FFmpegRuntimeLinker.h
+@@ -17,6 +17,7 @@ class FFmpegRuntimeLinker {
+   static already_AddRefed<PlatformDecoderModule> CreateDecoder();
+   static already_AddRefed<PlatformEncoderModule> CreateEncoder();
+   static bool PreferSystemFFmpegForVulkan();
++  static bool PreferSystemFFmpegForV4L2();
+   enum LinkStatus {
+     LinkStatus_INIT = 0,   // Never been linked.
+     LinkStatus_SUCCEEDED,  // Found a usable library.

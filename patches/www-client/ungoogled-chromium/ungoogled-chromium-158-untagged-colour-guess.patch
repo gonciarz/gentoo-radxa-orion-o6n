@@ -1,0 +1,160 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] media: same color space guess for untagged video in all decoders
+
+For video without any color information (ITU-T H.273 "unspecified"),
+Chromium guesses differently depending on the decoder:
+
+- AVStreamToVideoDecoderConfig() guesses by height for H.264, HEVC and
+  VP8: BT.601 below 720 lines, BT.709 otherwise.
+- VP9 and AV1 are skipped there on purpose; VpxVideoDecoder and
+  Dav1dVideoDecoder leave the frame unspecified, and VideoFrame then
+  converts with BT.601 at every size.
+- Hardware decoders (V4L2, VA-API) leave it unspecified too, and
+  MailboxVideoFrameConverter then uses BT.709 at every size.
+
+So an untagged 1080p VP9 or AV1 video looks different with and without a
+hardware decoder (25 dB between the two pictures), and an untagged SD
+video differs the other way.
+
+Use the height guess everywhere when nothing is known: in the two
+software decoders after the container and the bitstream, and in
+MailboxVideoFrameConverter instead of plain BT.709. Tagged video is not
+affected. Firefox, GStreamer and libplacebo guess the same way.
+
+Not covered: hardware decoders don't read the VP9/AV1 bitstream's own
+color fields, so a stream tagged only there still differs.
+---
+--- a/media/base/video_color_space.h
++++ b/media/base/video_color_space.h
+@@ -108,6 +108,12 @@
+ 
+   static VideoColorSpace REC709();
+   static VideoColorSpace REC601();
++  // For video without any color information: BT.601 below 720 lines, BT.709
++  // otherwise, as AVStreamToVideoDecoderConfig() guesses for H.264, HEVC and
++  // VP8. Software and hardware decoders use it so that they show the same.
++  static VideoColorSpace GuessFromHeight(
++      int height,
++      gfx::ColorSpace::RangeID range = gfx::ColorSpace::RangeID::LIMITED);
+   static VideoColorSpace JPEG();
+ 
+   gfx::ColorSpace ToGfxColorSpace() const;
+--- a/media/base/video_color_space.cc
++++ b/media/base/video_color_space.cc
+@@ -519,6 +519,18 @@
+                          gfx::ColorSpace::RangeID::LIMITED);
+ }
+ 
++// static
++VideoColorSpace VideoColorSpace::GuessFromHeight(
++    int height,
++    gfx::ColorSpace::RangeID range) {
++  if (height < 720) {
++    return VideoColorSpace(PrimaryID::SMPTE170M, TransferID::SMPTE170M,
++                           MatrixID::SMPTE170M, range);
++  }
++  return VideoColorSpace(PrimaryID::BT709, TransferID::BT709, MatrixID::BT709,
++                         range);
++}
++
+ VideoColorSpace VideoColorSpace::JPEG() {
+   // TODO(ccameron): Determine which primaries and transfer function were
+   // intended here.
+--- a/media/filters/dav1d_video_decoder.cc
++++ b/media/filters/dav1d_video_decoder.cc
+@@ -22,6 +22,7 @@
+ #include "media/base/limits.h"
+ #include "media/base/media_log.h"
+ #include "media/base/video_aspect_ratio.h"
++#include "media/base/video_color_space.h"
+ #include "media/base/video_util.h"
+ #include "third_party/skia/include/core/SkData.h"
+ 
+@@ -503,6 +504,14 @@
+     if (!gfx_cs.IsValid()) {
+       gfx_cs = config_.color_space_info().ToGfxColorSpace();
+     }
++    // Neither the sequence header nor the container says it.
++    if (!gfx_cs.IsValid()) {
++      gfx_cs = VideoColorSpace::GuessFromHeight(
++                   p->p.h, p->seq_hdr->color_range
++                               ? gfx::ColorSpace::RangeID::FULL
++                               : gfx::ColorSpace::RangeID::LIMITED)
++                   .ToGfxColorSpace();
++    }
+ 
+     frame->set_color_space(gfx_cs);
+     frame->metadata().power_efficient = false;
+--- a/media/filters/vpx_video_decoder.cc
++++ b/media/filters/vpx_video_decoder.cc
+@@ -25,6 +25,7 @@
+ #include "media/base/limits.h"
+ #include "media/base/media_switches.h"
+ #include "media/base/video_aspect_ratio.h"
++#include "media/base/video_color_space.h"
+ #include "media/filters/ffmpeg_video_decoder.h"
+ #include "third_party/libvpx/source/libvpx/vpx/vp8dx.h"
+ #include "third_party/libvpx/source/libvpx/vpx/vpx_decoder.h"
+@@ -421,7 +422,13 @@
+       matrix = VideoColorSpace::MatrixID::RGB;
+       break;
+     default:
+-      break;
++      // Neither the container nor the bitstream says it (VPX_CS_UNKNOWN).
++      (*video_frame)
++          ->set_color_space(
++              VideoColorSpace::GuessFromHeight(
++                  static_cast<int>(vpx_image->d_h), range)
++                  .ToGfxColorSpace());
++      return true;
+   }
+ 
+   (*video_frame)
+--- a/media/gpu/chromeos/mailbox_video_frame_converter.cc
++++ b/media/gpu/chromeos/mailbox_video_frame_converter.cc
+@@ -18,6 +18,7 @@
+ #include "gpu/ipc/service/gpu_channel.h"
+ #include "gpu/ipc/service/gpu_channel_shared_image_interface.h"
+ #include "media/base/format_utils.h"
++#include "media/base/video_color_space.h"
+ #include "media/base/video_util.h"
+ #include "media/gpu/macros.h"
+ #include "ui/gfx/gpu_memory_buffer_handle.h"
+@@ -56,9 +57,14 @@
+ // Provides a default color space if the frame color space was invalid.
+ // TODO(b/425634684): Perform this fallback higher up the stack on
+ // FrameResource.
+-gfx::ColorSpace GetDefaultColorSpace(const viz::SharedImageFormat& format) {
+-  return format.is_single_plane() ? gfx::ColorSpace::CreateSRGB()
+-                                  : gfx::ColorSpace::CreateREC709();
++// YUV frames get the same guess as the software decoders, so that a video
++// without color information looks the same with and without a hardware
++// decoder.
++gfx::ColorSpace GetDefaultColorSpace(const viz::SharedImageFormat& format,
++                                     int height) {
++  return format.is_single_plane()
++             ? gfx::ColorSpace::CreateSRGB()
++             : VideoColorSpace::GuessFromHeight(height).ToGfxColorSpace();
+ }
+ 
+ }  // namespace
+@@ -148,7 +154,8 @@
+   if (!color_space.IsValid()) {
+     auto si_format = VideoPixelFormatToSharedImageFormat(frame->format());
+     if (si_format) {
+-      color_space = GetDefaultColorSpace(si_format.value());
++      color_space = GetDefaultColorSpace(si_format.value(),
++                                         frame->visible_rect().height());
+     }
+   }
+ 
+@@ -269,7 +276,8 @@
+   // Set a default color space on the SharedImage if the frame color space is
+   // invalid.
+   if (!color_space.IsValid()) {
+-    color_space = GetDefaultColorSpace(si_format.value());
++    color_space = GetDefaultColorSpace(si_format.value(),
++                                       frame->visible_rect().height());
+   }
+   scoped_refptr<gpu::ClientSharedImage> client_shared_image =
+       shared_image_interface_->CreateSharedImage(

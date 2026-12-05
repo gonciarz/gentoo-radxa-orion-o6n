@@ -1,0 +1,33 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] v4l2_m2m_dec: don't send extradata for VP8/VP9
+
+Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc) and
+ffmpeg-8.1-soc-v4l2-av1-no-extradata.patch.
+
+copy_extradata()'s result is prepended to the first packet. Firefox fills the
+VP9 extradata with a vpcC record built from the first keyframe
+(MediaChangeMonitor.cpp, VPXChangeMonitor); MP4 files carry one too. On the
+CIX P1 (Arm China Linlon) stateful decoder, 10 s 1080p VP9 with a keyframe
+every 128 frames:
+  no extradata:          300 of 300 frames, first at 0.000 s
+  12-byte vpcC prepended: 172 of 300 frames, first at 4.267 s (next keyframe)
+VP8/VP9 have no out-of-band headers, so send nothing.
+---
+diff --git a/libavcodec/v4l2_m2m_dec.c b/libavcodec/v4l2_m2m_dec.c
+index a44bea7..cf7b399 100644
+--- a/libavcodec/v4l2_m2m_dec.c
++++ b/libavcodec/v4l2_m2m_dec.c
+@@ -258,6 +258,13 @@ copy_extradata(AVCodecContext * const avctx,
+     if (avctx->codec_id == AV_CODEC_ID_AV1)
+         return 0;
+ 
++    // VP8/VP9: the same. Their bitstreams have no out-of-band headers; what
++    // can be in extradata is a vpcC record (MP4, or what Firefox makes from
++    // the first keyframe), which only describes the stream. Prepended to the
++    // first packet it costs everything up to the next keyframe.
++    if (avctx->codec_id == AV_CODEC_ID_VP8 || avctx->codec_id == AV_CODEC_ID_VP9)
++        return 0;
++
+     if (avctx->codec_id == AV_CODEC_ID_H264)
+         len = h264_xd_copy(src_data, src_len, NULL);
+     else

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Copyright 2026 The gentoo-orion-o6n authors
+# SPDX-License-Identifier: GPL-2.0-only
+# Copy the new kernel and initramfs to the ESP (/efi/gentoo), keep the previous one as .old.
+set -eu
+ver=$1
+esp=/efi
+dir=$esp/gentoo
+mounted=
+if ! mountpoint -q "$esp"; then
+    mount "$esp"
+    mounted=yes
+fi
+mkdir -p "$dir"
+for f in vmlinuz initramfs.img version; do
+    [ -f "$dir/$f" ] && mv -f "$dir/$f" "$dir/$f.old"
+done
+cp "/boot/vmlinuz-$ver" "$dir/vmlinuz"
+cp "/boot/initramfs-$ver.img" "$dir/initramfs.img"
+echo "$ver" > "$dir/version"
+sync
+echo "ESP: $dir now has $ver (previous: $(cat "$dir/version.old" 2>/dev/null || echo none))"
+[ -n "$mounted" ] && umount "$esp"
+exit 0

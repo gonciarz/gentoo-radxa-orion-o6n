@@ -1,0 +1,28 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] media/gpu/v4l2: decode HEVC with stateful decoders
+
+The decoder is offered for HEVC if the driver supports it, but Decode() is not
+implemented and refuses the first buffer, so playback ends with
+PIPELINE_ERROR_DECODE. Chromium has no software decoder for HEVC either.
+
+Pass the buffers to the driver as for VP8, VP9 and AV1. H.264 needs its
+reassembler only for clients that send single slices; <video> and Media Source
+deliver whole pictures.
+---
+--- a/media/gpu/v4l2/v4l2_stateful_video_decoder.cc	2026-12-04 10:01:22.882465325 +0100
++++ b/media/gpu/v4l2/v4l2_stateful_video_decoder.cc	2026-12-04 10:01:22.925048079 +0100
+@@ -516,12 +516,9 @@ void V4L2StatefulVideoDecoder::Decode(sc
+       decoder_buffer_and_callbacks_.push(std::move(a));
+     }
+ 
+-  } else if (VideoCodecProfileToVideoCodec(config_.profile()) ==
+-             VideoCodec::kHEVC) {
+-    NOTIMPLEMENTED();
+-    std::move(decode_cb).Run(DecoderStatus::Codes::kUnsupportedCodec);
+-    return;
+   } else {
++    // This includes HEVC: the demuxers deliver whole access units, already
++    // converted to Annex B (VideoDecoderPipeline::NeedsBitstreamConversion()).
+     decoder_buffer_and_callbacks_.emplace(std::move(buffer),
+                                           std::move(decode_cb));
+   }

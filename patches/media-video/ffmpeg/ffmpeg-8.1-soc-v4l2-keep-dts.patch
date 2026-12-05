@@ -1,0 +1,30 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] v4l2_m2m_dec: keep the packet's DTS when there is no PTS
+
+set_best_effort_pts() replaces pkt_dts by pts in every decoded frame. When a
+packet came with a DTS only, the frame then has neither: the generic decode
+code also recalculates best_effort_timestamp from pts and pkt_dts and ends up
+with AV_NOPTS_VALUE.
+
+VLC sends such packets for MP4 files without B-frames (no ctts box) and drops
+pictures without a time, so it showed nothing for these H.264 files, while
+the software decoder works.
+
+Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc).
+---
+diff --git a/libavcodec/v4l2_m2m_dec.c b/libavcodec/v4l2_m2m_dec.c
+index 41db79c..3a09c09 100644
+--- a/libavcodec/v4l2_m2m_dec.c
++++ b/libavcodec/v4l2_m2m_dec.c
+@@ -358,7 +358,10 @@ set_best_effort_pts(AVCodecContext *const avctx,
+ 
+     // We can't emulate what s/w does in a useful manner and using the
+     // "correct" answer seems to just confuse things.
+-    frame->pkt_dts               = frame->pts;
++    // Without a PTS keep the DTS of the packet: it is the only time the caller
++    // gets (the generic code recalculates best_effort_timestamp from these two)
++    if (frame->pts != AV_NOPTS_VALUE)
++        frame->pkt_dts           = frame->pts;
+     av_log(avctx, AV_LOG_TRACE, "Out PTS=%" PRId64 "/%"PRId64", DTS=%" PRId64 "\n",
+            frame->pts, frame->best_effort_timestamp, frame->pkt_dts);
+ }

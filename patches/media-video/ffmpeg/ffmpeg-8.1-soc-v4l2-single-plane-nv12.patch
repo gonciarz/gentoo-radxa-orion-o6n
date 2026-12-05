@@ -1,0 +1,31 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] v4l2_buffers: chroma row length for single-plane NV12/NV21/P010
+
+Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc).
+
+v4l2_buffer_swframe_to_buf() copies a frame into a single-plane V4L2 buffer
+with the chroma row length taken as bytesperline >> log2_chroma_w. That is
+right for planar YUV420 (separate U and V planes of half width) but wrong for
+the semi-planar formats, where U and V are interleaved and a chroma row is as
+long as a luma row: NV12 input reached the encoder with half-length chroma
+rows (colour PSNR about 6 dB, luma fine). Use the chroma sample size:
+row = bytesperline / luma step * chroma step >> log2_chroma_w.
+
+Seen with drivers that report NV12 as one plane, as V4L2 defines it (the CIX
+P1 VPU driver with the single-buffer-formats patch).
+---
+--- a/libavcodec/v4l2_buffers.c
++++ b/libavcodec/v4l2_buffers.c
+@@ -819,8 +819,10 @@
+             uint8_t * const dst = (uint8_t *)out->plane_info[0].mm_addr + offset;
+ 
+             if (is_chroma(desc, i, num_planes)) {
+-                // Is chroma
+-                dst_stride >>= desc->log2_chroma_w;
++                // Is chroma: a row holds (width >> log2_chroma_w) samples of
++                // pel_strides[i] bytes, so half the luma row for YUV420 but the
++                // whole row for the interleaved NV12/NV21/P010 (o6n)
++                dst_stride = dst_stride / pel_strides[0] * pel_strides[i] >> desc->log2_chroma_w;
+                 offset += dst_stride * (out->context->height >> desc->log2_chroma_h);
+                 w = AV_CEIL_RSHIFT(w, desc->log2_chroma_w);
+                 h = AV_CEIL_RSHIFT(h, desc->log2_chroma_h);

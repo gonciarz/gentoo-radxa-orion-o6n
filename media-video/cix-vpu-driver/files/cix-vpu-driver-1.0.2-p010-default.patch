@@ -1,0 +1,151 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] mvx: use the standard P010 for 10-bit streams
+
+For 10-bit streams the decoder switches its output from the multi-buffer 8-bit
+formats (NV12M is the default) to V4L2_PIX_FMT_P010M, "M010". That fourcc is
+only in this driver's header, not in V4L2, so programs that take the format the
+decoder offers fail: GStreamer stops with "V4L2 format M010 not supported" and
+players show nothing.
+
+Switch to V4L2_PIX_FMT_P010 instead. A program that knows M010 can still
+choose it with S_FMT.
+---
+diff --git a/driver/if/mvx_session.c b/driver/if/mvx_session.c
+index 7e4b895..29f6db1 100755
+--- a/driver/if/mvx_session.c
++++ b/driver/if/mvx_session.c
+@@ -200,7 +200,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                12,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+     { .format =             MVX_FORMAT_YUV420_NV12,
+       .flags =              0,
+       .pixelformat =        V4L2_PIX_FMT_NV12,
+@@ -216,7 +216,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                12,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+     { .format =             MVX_FORMAT_YUV420_I420,
+       .flags =              0,
+       .pixelformat =        V4L2_PIX_FMT_YUV420,
+@@ -232,7 +232,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                12,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+     { .format =             MVX_FORMAT_YUV420_NV21,
+       .flags =              0,
+       .pixelformat =        V4L2_PIX_FMT_NV21,
+@@ -306,7 +306,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+     { .format =             MVX_FORMAT_ARGB_8888,
+       .flags =              0,
+       .pixelformat =        V4L2_PIX_FMT_RGB32,
+@@ -314,7 +314,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /* ABGR */
+     { .format =             MVX_FORMAT_ABGR_8888,
+@@ -324,7 +324,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /* RGBA */
+     { .format =             MVX_FORMAT_RGBA_8888,
+@@ -334,7 +334,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /* BGRA (new and legacy format) */
+     { .format =             MVX_FORMAT_BGRA_8888,
+@@ -344,7 +344,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+     { .format =             MVX_FORMAT_BGRA_8888,
+       .flags =              0,
+       .pixelformat =        V4L2_PIX_FMT_BGR32,
+@@ -352,7 +352,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+       /* RGB888 */
+     { .format =             MVX_FORMAT_RGB_888,
+@@ -362,7 +362,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                24,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /*BGR888 */
+     { .format =             MVX_FORMAT_BGR_888,
+@@ -372,7 +372,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /*RGB888 3 PLANNER */
+     { .format =             MVX_FORMAT_RGB_888_3P,
+@@ -382,7 +382,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                32,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /*ARGB1555 1 PLANNER */
+     { .format =             MVX_FORMAT_ARGB_1555,
+@@ -392,7 +392,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                16,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /*ARGB 1 PLANNER */
+     { .format =             MVX_FORMAT_ARGB_4444,
+@@ -402,7 +402,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                16,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /*RGB888 3 PLANNER */
+     { .format =             MVX_FORMAT_RGB_565,
+@@ -412,7 +412,7 @@ static struct mvx_session_format_map mvx_raw_fmts[] = {
+       .bitdepth =           8,
+       .bpp =                16,
+       .to10_format =        MVX_FORMAT_YUV420_P010,
+-      .to10_pixelformat =   V4L2_PIX_FMT_P010M },
++      .to10_pixelformat =   V4L2_PIX_FMT_P010 },
+ 
+     /*MVX_FORMAT_Y 1 PLANNER */
+     { .format =             MVX_FORMAT_Y,

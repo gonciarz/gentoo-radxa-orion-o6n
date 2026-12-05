@@ -1,0 +1,357 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] v4l2: deliver NV12, NV21, YUV420 and P010 as one buffer
+
+V4L2 defines NV12, NV21, YUV420 (YU12) and P010 as single-buffer formats:
+one memory plane, the chroma planes right after the luma plane. The driver
+mapped them like their "M" variants (NV12M, NV21M, YUV420M, P010M), with one
+buffer per plane, so applications that pass the frames on without copying
+(Firefox's DMA-BUF path) read the chroma from the luma plane.
+
+Report these formats with one plane (bytesperline = luma stride, sizeimage =
+all planes), allocate one buffer, and give the firmware plane addresses
+inside it (the driver's existing "contiguous planes" mapping). Chroma
+strides follow from the luma stride as V4L2 implies (equal for the
+semi-planar formats, half for YUV420). The "M" formats are unchanged.
+
+Check: tests/tools/vpu-format-check.py.
+
+diff --git a/driver/if/mvx_buffer.c b/driver/if/mvx_buffer.c
+index b26b7f4..9101ac2 100755
+--- a/driver/if/mvx_buffer.c
++++ b/driver/if/mvx_buffer.c
+@@ -424,6 +424,10 @@ int mvx_buffer_synch(struct mvx_buffer *buf,
+     for (i = 0; i < buf->nplanes; i++) {
+         struct mvx_buffer_plane *plane = &buf->planes[i];
+ 
++        /* o6n: planes 1.. of a single buffer are the same pages as plane 0 */
++        if (buf->single_buffer && i > 0)
++            break;
++
+         if (plane->pages != NULL) {
+             ret = mvx_mmu_synch_pages(plane->pages, dir);
+             if (ret != 0)
+diff --git a/driver/if/mvx_buffer.h b/driver/if/mvx_buffer.h
+index c14e6b2..c650d8a 100755
+--- a/driver/if/mvx_buffer.h
++++ b/driver/if/mvx_buffer.h
+@@ -198,6 +198,11 @@ struct mvx_buffer {
+     uint8_t src_transform;
+     uint16_t bitstream_remaining_kb;
+     bool is_contiguous;
++    /*
++     * o6n: one V4L2 plane carries all planes of a single-buffer format
++     * (NV12, NV21, YUV420, P010); planes 1.. are views into plane 0.
++     */
++    bool single_buffer;
+ };
+ 
+ #define MVX_BUFFER_EOS                  0x00000001
+diff --git a/driver/if/v4l2/mvx_v4l2_buffer.c b/driver/if/v4l2/mvx_v4l2_buffer.c
+index bb82921..ec18287 100755
+--- a/driver/if/v4l2/mvx_v4l2_buffer.c
++++ b/driver/if/v4l2/mvx_v4l2_buffer.c
+@@ -308,6 +308,14 @@ static int update_mvx_flags(struct mvx_buffer *buf,
+     return 0;
+ }
+ 
++bool mvx_v4l2_is_single_buffer_format(unsigned int pixelformat)
++{
++    return pixelformat == V4L2_PIX_FMT_YUV420 ||
++           pixelformat == V4L2_PIX_FMT_NV12 ||
++           pixelformat == V4L2_PIX_FMT_NV21 ||
++           pixelformat == V4L2_PIX_FMT_P010;
++}
++
+ static bool is_contiguous_planes(unsigned int pixelformat, int memory)
+ {
+     return (memory != V4L2_MEMORY_MMAP) &&
+@@ -327,7 +335,14 @@ static int update_mvx_buffer(struct mvx_v4l2_buffer *vbuf)
+     int i;
+     int ret;
+ 
+-    if ((!session->dual_afbc_downscaled && vb2->num_planes != mvx_buf->nplanes) ||
++    if (mvx_buf->single_buffer) {
++        if (vb2->num_planes != 1) {
++            MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_WARNING,
++                      "Single-buffer format with %u VB2 planes.",
++                      vb2->num_planes);
++            return -EINVAL;
++        }
++    } else if ((!session->dual_afbc_downscaled && vb2->num_planes != mvx_buf->nplanes) ||
+         (session->dual_afbc_downscaled && vb2->num_planes > mvx_buf->nplanes)) {
+         MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_WARNING,
+                   "VB2 and MVX buffers have different number of planes. vb2_planes=%u, mvx_planes=%u.",
+@@ -346,9 +361,46 @@ static int update_mvx_buffer(struct mvx_v4l2_buffer *vbuf)
+     }
+ #endif
+ 
+-    mvx_buf->is_contiguous =
++    mvx_buf->is_contiguous = mvx_buf->single_buffer ||
+         is_contiguous_planes(vport->port->pixelformat, vb2->memory);
+ 
++    if (mvx_buf->single_buffer) {
++        /*
++         * One V4L2 plane holds all MVX planes, back to back at the
++         * plane sizes of the port (as mvx_buffer_map() places them).
++         */
++        unsigned int offset = vb2->planes[0].data_offset;
++        unsigned int used, length, start = 0;
++
++        if (vb2->memory == V4L2_MEMORY_MMAP)
++            offset += vb2->planes[0].m.offset & ~PAGE_MASK;
++
++        used = vb2->planes[0].bytesused > offset ?
++               vb2->planes[0].bytesused - offset : 0;
++        length = vb2->planes[0].length > offset ?
++                 vb2->planes[0].length - offset : 0;
++
++        for (i = 0; i < mvx_buf->nplanes; i++) {
++            unsigned int psize = vport->port->size[i];
++            unsigned int filled = 0;
++
++            if (i == mvx_buf->nplanes - 1)
++                psize = length > start ? length - start : 0;
++            if (used > start)
++                filled = min(used - start, psize);
++
++            ret = mvx_buffer_filled_set(mvx_buf, i, filled,
++                                        i == 0 ? offset : 0);
++            if (ret != 0)
++                return ret;
++            mvx_buf->planes[i].length = psize;
++            start += vport->port->size[i];
++        }
++
++        (void)update_mvx_flags(mvx_buf, vb2);
++        return 0;
++    }
++
+     for (i = 0; i < vb2->num_planes; i++) {
+         unsigned int offset = vb2->planes[i].data_offset;
+ 
+@@ -385,6 +437,22 @@ static int update_v4l2_bytesused(struct mvx_v4l2_buffer *vbuf)
+     struct mvx_session *session = &vport->vsession->session;
+     int i;
+ 
++    if (buf->single_buffer && b->num_planes == 1) {
++        unsigned int used = 0;
++
++        /* The planes are back to back: report the filled planes as one. */
++        if (buf->planes[0].filled != 0) {
++            used = buf->planes[0].offset;
++            for (i = 0; i < buf->nplanes; i++)
++                used += (i < buf->nplanes - 1 && buf->planes[i].filled != 0) ?
++                        vport->port->size[i] : buf->planes[i].filled;
++        }
++
++        b->planes[0].bytesused = min(used, b->planes[0].length);
++        b->planes[0].data_offset = buf->planes[0].offset;
++        return 0;
++    }
++
+     if ((!session->dual_afbc_downscaled && b->num_planes != buf->nplanes) ||
+         (session->dual_afbc_downscaled && b->num_planes > buf->nplanes)) {
+         MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_WARNING,
+diff --git a/driver/if/v4l2/mvx_v4l2_buffer.h b/driver/if/v4l2/mvx_v4l2_buffer.h
+index d150da5..8f495dd 100755
+--- a/driver/if/v4l2/mvx_v4l2_buffer.h
++++ b/driver/if/v4l2/mvx_v4l2_buffer.h
+@@ -104,6 +104,18 @@ void mvx_v4l2_buffer_destruct(struct mvx_v4l2_buffer *vbuf);
+  */
+ struct mvx_v4l2_buffer *mvx_buffer_to_v4l2_buffer(struct mvx_buffer *buf);
+ 
++/**
++ * mvx_v4l2_is_single_buffer_format() - V4L2 defines the format as one buffer.
++ * @pixelformat:	V4L2 pixel format.
++ *
++ * NV12, NV21, YUV420 and P010 are one contiguous buffer in V4L2, with the
++ * chroma planes right after the luma plane; their "M" variants (NV12M, ...)
++ * use one buffer per plane. (o6n)
++ *
++ * Return: true for the single-buffer multi-plane formats.
++ */
++bool mvx_v4l2_is_single_buffer_format(unsigned int pixelformat);
++
+ /**
+  * mvx_v4l2_buffer_set_status() - Set status for a buffer.
+  * @vbuf:    Pointer to MVX V4L2 buffer.
+diff --git a/driver/if/v4l2/mvx_v4l2_vidioc.c b/driver/if/v4l2/mvx_v4l2_vidioc.c
+index 8fc706a..37f9d72 100755
+--- a/driver/if/v4l2/mvx_v4l2_vidioc.c
++++ b/driver/if/v4l2/mvx_v4l2_vidioc.c
+@@ -55,6 +55,42 @@
+ /****************************************************************************
+  * Static functions and variables
+  ****************************************************************************/
++/*
++ * o6n: NV12, NV21, YUV420 and P010 are single-buffer formats in V4L2: the
++ * application sees one plane with the chroma right after the luma, and the
++ * driver keeps its internal 2 or 3 planes inside that one buffer.
++ */
++static unsigned int single_buffer_nplanes(unsigned int pixelformat)
++{
++    return pixelformat == V4L2_PIX_FMT_YUV420 ? 3 : 2;
++}
++
++/*
++ * Chroma strides follow from the luma stride as V4L2 defines them: the same
++ * for the semi-planar formats, half for YUV420 (luma stride kept a multiple
++ * of 32 so the chroma stride stays 16-byte aligned).
++ */
++static void single_buffer_strides(unsigned int pixelformat,
++                  unsigned int *stride)
++{
++    if (pixelformat == V4L2_PIX_FMT_YUV420) {
++        stride[0] = round_up(max(stride[0], 2 * max(stride[1], stride[2])), 32);
++        stride[1] = stride[0] / 2;
++        stride[2] = stride[0] / 2;
++    } else {
++        stride[0] = max(stride[0], stride[1]);
++        stride[1] = stride[0];
++    }
++}
++
++static bool single_buffer_strides_ok(unsigned int pixelformat,
++                     unsigned int *stride)
++{
++    if (pixelformat == V4L2_PIX_FMT_YUV420)
++        return stride[1] * 2 == stride[0] && stride[2] == stride[1];
++    return stride[1] == stride[0];
++}
++
+ static int to_v4l2_format(struct v4l2_format *f,
+               enum v4l2_buf_type type,
+               struct v4l2_pix_format_mplane *pix,
+@@ -111,6 +147,20 @@ static int to_v4l2_format(struct v4l2_format *f,
+                    sizeof(p->plane_fmt[i].reserved));
+         }
+ 
++        if (mvx_v4l2_is_single_buffer_format(pix->pixelformat) &&
++            pix->num_planes > 1) {
++            unsigned int total = 0;
++
++            for (i = 0; i < pix->num_planes; i++) {
++                total += size[i];
++                if (i > 0)
++                    memset(&p->plane_fmt[i], 0, sizeof(p->plane_fmt[i]));
++            }
++            p->plane_fmt[0].bytesperline = stride[0];
++            p->plane_fmt[0].sizeimage = total;
++            p->num_planes = 1;
++        }
++
+         break;
+     }
+     default:
+@@ -179,6 +229,24 @@ static int from_v4l2_format(struct mvx_v4l2_session *vsession,
+             vsession->session.setting_stride[i] = stride[i];
+         }
+ 
++        if (mvx_v4l2_is_single_buffer_format(p->pixelformat) &&
++            p->num_planes <= 1) {
++            unsigned int n = single_buffer_nplanes(p->pixelformat);
++
++            pix->num_planes = n;
++            for (i = 1; i < n; i++) {
++                size[i] = 0;
++                stride[i] = 0;
++            }
++            if (stride[0] != 0 || p->pixelformat == V4L2_PIX_FMT_YUV420) {
++                if (stride[0] == 0)
++                    stride[0] = p->width;
++                single_buffer_strides(p->pixelformat, stride);
++            }
++            for (i = 0; i < n; i++)
++                vsession->session.setting_stride[i] = stride[i];
++        }
++
+         break;
+     }
+     default:
+@@ -360,6 +428,16 @@ static int queue_setup(struct vb2_queue *q,
+         alloc_devs[i] = session->dev;
+     }
+ 
++    /* o6n: single-buffer formats get one buffer holding all planes */
++    if (mvx_v4l2_is_single_buffer_format(port->pixelformat) &&
++        port->nplanes > 1) {
++        for (i = 1; i < port->nplanes; ++i) {
++            plane_size[0] += plane_size[i];
++            plane_size[i] = 0;
++        }
++        *plane_cnt = 1;
++    }
++
+     MVX_SESSION_VERBOSE(session,
+                 "queue_setup. vsession=%px, vport=%px, vb2_queue=%px, dir=%d, format=0x%x, width=%u, height=%u, nplanes=%u, plane_size=[%u, %u, %u]",
+                 vsession, vport, q, vport->dir, port->format,
+@@ -415,6 +493,24 @@ static int buf_init(struct vb2_buffer *b)
+         }
+     }
+ 
++    /*
++     * o6n: one buffer for a single-buffer format: every MVX plane gets the
++     * same pages; mvx_buffer_map() maps them once and places planes 1..
++     * inside (is_contiguous).
++     */
++    if (b->num_planes == 1 &&
++        mvx_v4l2_is_single_buffer_format(vport->port->pixelformat) &&
++        vport->port->nplanes > 1) {
++        for (i = 1; i < vport->port->nplanes; ++i)
++            sgt[i] = sgt[0];
++
++        ret = mvx_v4l2_buffer_construct(vbuf, vsession, vport->dir,
++                        vport->port->nplanes, sgt);
++        if (ret == 0)
++            vbuf->buf.single_buffer = true;
++        return ret;
++    }
++
+     ret = mvx_v4l2_buffer_construct(vbuf, vsession, vport->dir,
+                     b->num_planes, sgt);
+ 
+@@ -927,6 +1023,24 @@ static int mvx_v4l2_vidioc_s_fmt_vid(struct file *file,
+     if (ret != 0)
+         goto unlock_mutex;
+ 
++    /* o6n: a single buffer needs the chroma strides V4L2 implies */
++    if (mvx_v4l2_is_single_buffer_format(pix_mp.pixelformat) &&
++        pix_mp.num_planes > 1 &&
++        !single_buffer_strides_ok(pix_mp.pixelformat, stride)) {
++        unsigned int i;
++
++        single_buffer_strides(pix_mp.pixelformat, stride);
++        for (i = 0; i < pix_mp.num_planes; i++)
++            vsession->session.setting_stride[i] = stride[i];
++        ret = mvx_session_set_format(&vsession->session, dir, format,
++                         pix_mp.pixelformat,
++                         &pix_mp.width, &pix_mp.height,
++                         &pix_mp.num_planes,
++                         stride, size, &interlaced);
++        if (ret != 0)
++            goto unlock_mutex;
++    }
++
+     if (dir == MVX_DIR_INPUT && vsession->ext->is_encoder)
+         mvx_v4l2_session_set_color_info(vsession, &pix_mp);
+ 
+@@ -1001,6 +1115,19 @@ static int mvx_v4l2_vidioc_try_fmt_vid(struct file *file,
+     if (ret != 0)
+         goto unlock_mutex;
+ 
++    /* o6n: as in s_fmt */
++    if (mvx_v4l2_is_single_buffer_format(pix.pixelformat) &&
++        pix.num_planes > 1 &&
++        !single_buffer_strides_ok(pix.pixelformat, stride)) {
++        single_buffer_strides(pix.pixelformat, stride);
++        ret = mvx_session_try_format(&vsession->session, dir, format,
++                         &pix.width, &pix.height,
++                         &pix.num_planes,
++                         stride, size, &interlaced);
++        if (ret != 0)
++            goto unlock_mutex;
++    }
++
+     if ((dir == MVX_DIR_INPUT && vsession->ext->is_encoder) || !vsession->ext->is_encoder)
+         mvx_v4l2_session_try_color_info(vsession, &pix);
+ 

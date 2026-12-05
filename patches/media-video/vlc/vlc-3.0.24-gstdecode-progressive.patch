@@ -1,0 +1,22 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] gstdecode: set b_progressive from the caps
+
+The pictures from GStreamer were never marked as progressive, so VLC took
+every video as interlaced ("Detected interlaced video"), added its "blend"
+deinterlace filter and blurred motion. VLC master sets the flag; this is the
+same for 3.0.
+---
+diff --git a/modules/codec/gstreamer/gstdecode.c b/modules/codec/gstreamer/gstdecode.c
+index 33a5b9c..79b278a 100644
+--- a/modules/codec/gstreamer/gstdecode.c
++++ b/modules/codec/gstreamer/gstdecode.c
+@@ -801,6 +801,9 @@ static int DecodeBlock( decoder_t *p_dec, block_t *p_block )
+             gst_video_frame_unmap( &frame );
+         }
+ 
++        p_pic->b_progressive = ( p_sys->vinfo.interlace_mode ==
++                                 GST_VIDEO_INTERLACE_MODE_PROGRESSIVE );
++
+         if( likely( GST_BUFFER_PTS_IS_VALID( p_buf ) ) )
+             p_pic->date = gst_util_uint64_scale(
+                 GST_BUFFER_PTS( p_buf ), GST_MSECOND, GST_SECOND );

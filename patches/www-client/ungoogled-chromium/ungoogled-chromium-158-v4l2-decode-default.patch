@@ -1,0 +1,29 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] media: enable V4L2 video decoding by default on Linux
+
+kAcceleratedVideoDecodeLinux ("AcceleratedVideoDecoder") is enabled by
+default only when VA-API is built in. A build with use_v4l2_codec=true
+and without VA-API, as on Arm boards whose video decoder is a V4L2
+device, therefore decodes in software unless the user starts it with
+--enable-features=AcceleratedVideoDecoder; chrome://gpu says
+"Video Decode: Software only".
+
+V4L2 decoding is only compiled in on request, so enable it by default in
+that case too.
+---
+--- a/media/base/media_switches.cc
++++ b/media/base/media_switches.cc
+@@ -1509,10 +1509,11 @@
+ 
+ #if BUILDFLAG(IS_LINUX)
+ // Enable vaapi/v4l2 video decoding on linux. This is already enabled by default
+-// on chromeos, but needs an experiment on linux.
++// on chromeos, but needs an experiment on linux. V4L2 is only built in when
++// asked for (use_v4l2_codec=true), so it is on by default there as well.
+ BASE_FEATURE(kAcceleratedVideoDecodeLinux,
+              "AcceleratedVideoDecoder",
+-#if BUILDFLAG(USE_VAAPI)
++#if BUILDFLAG(USE_VAAPI) || BUILDFLAG(USE_V4L2_CODEC)
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT);

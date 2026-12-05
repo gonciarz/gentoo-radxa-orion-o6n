@@ -1,0 +1,29 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] mvx: VP8 decoding up to 4096x4096
+
+The driver announces at most 2048x2048 for VP8, although the hardware decodes
+up to 4096x4096. Clients that look at VIDIOC_ENUM_FRAMESIZES or the format
+limits refuse 4K VP8. Reported at CIX by perlowja, with measurements and this fix:
+https://github.com/cixtech/cix_opensource__vpu_driver/issues/5
+The encoder keeps 2048x2048, which wasn't measured there.
+---
+diff --git a/driver/if/mvx_session.c b/driver/if/mvx_session.c
+index 6bcfb3f..ea9c598 100755
+--- a/driver/if/mvx_session.c
++++ b/driver/if/mvx_session.c
+@@ -6847,10 +6847,14 @@ void mvx_session_enum_framesizes(struct mvx_session *session,
+         break;
+     case MVX_FORMAT_H263:
+     case MVX_FORMAT_MPEG4:
+-    case MVX_FORMAT_VP8:
+         *max_width = 2048;
+         *max_height = 2048;
+         break;
++    case MVX_FORMAT_VP8:
++        /* the decoder does 4096x4096; the encoder wasn't measured */
++        *max_width = is_encoder ? 2048 : 4096;
++        *max_height = is_encoder ? 2048 : 4096;
++        break;
+     case MVX_FORMAT_JPEG:
+         if (is_encoder) {
+             *max_width = 16384;

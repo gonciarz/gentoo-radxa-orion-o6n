@@ -1,0 +1,191 @@
+# VPU setup
+
+For Gentoo on arm64, as root. Tested on a Radxa Orion O6N with kernel 7.3.6.
+
+## 1. Kernel
+
+The VPU driver is a separate module, but it needs a kernel that supports the CIX P1. The tested kernel is 7.3.6 with the patches from [cix-linux-main](https://github.com/cixtech/cix-linux-main), started through ACPI; [system-kernel.md](system-kernel.md) shows how to build it.
+
+The kernel needs these options; the ebuild checks them:
+
+```
+CONFIG_VIDEO_DEV
+CONFIG_VIDEOBUF2_V4L2
+CONFIG_VIDEOBUF2_DMA_SG
+CONFIG_DMA_SHARED_BUFFER
+```
+
+`VIDEOBUF2_*` can't be chosen by hand; other media drivers switch them on. With ACPI, the VPU is the device `CIXH3010`:
+
+```bash
+ls /sys/bus/acpi/devices | grep CIXH3010
+```
+
+## 2. Overlay
+
+```bash
+emerge --ask app-eselect/eselect-repository dev-vcs/git
+eselect repository add o6n git https://github.com/gonciarz/gentoo-orion-o6n.git
+emaint sync -r o6n
+```
+
+## 3. Driver and firmware
+
+Both are marked as testing, and the firmware has no stated licence, so you have to accept that:
+
+```bash
+mkdir -p /etc/portage/package.accept_keywords /etc/portage/package.license
+cat > /etc/portage/package.accept_keywords/cix-vpu <<'EOT'
+media-video/cix-vpu-driver ~arm64
+sys-firmware/cix-vpu-firmware ~arm64
+EOT
+echo 'sys-firmware/cix-vpu-firmware all-rights-reserved' > /etc/portage/package.license/cix-vpu
+
+emerge --ask media-video/cix-vpu-driver
+modprobe amvx
+ls -l /dev/video*
+```
+
+| Device | Task |
+|---|---|
+| `/dev/video0` | decoder |
+| `/dev/video1` | encoder |
+| `/dev/video2` | JPEG decoder |
+| `/dev/video3` | JPEG encoder |
+
+The numbers are different when other video devices, such as a webcam, come first. The test scripts expect the numbers above.
+
+Rebuild the driver after every kernel update, or set `USE=dist-kernel` if you use a distribution kernel. To load a rebuilt driver, close all players and browsers, then run `rmmod amvx && modprobe amvx`.
+
+## 4. Patch the programs
+
+Portage reads user patches from `/etc/portage/patches`. Do ffmpeg first, because VLC and Firefox decode through it; then take the programs you use. If a patch no longer fits a newer version, the build stops with an error. Then update this overlay, or delete that patch.
+
+```bash
+mkdir -p /etc/portage/patches/{media-video,media-plugins,www-client}
+mkdir -p /etc/portage/{env,package.env,package.use,package.mask,package.unmask,package.accept_keywords}
+```
+
+### ffmpeg
+
+10 patches for version 8.1 with `USE=soc`. **AV1 needs kernel headers 7.0 or newer:** with older ones ffmpeg builds without `av1_v4l2m2m` and says nothing about it.
+
+```bash
+echo 'sys-kernel/linux-headers ~arm64' > /etc/portage/package.accept_keywords/linux-headers
+emerge --ask --oneshot '>=sys-kernel/linux-headers-7.0'
+
+cp -r /var/db/repos/o6n/patches/media-video/ffmpeg /etc/portage/patches/media-video/
+echo 'media-video/ffmpeg soc' > /etc/portage/package.use/ffmpeg-vpu
+emerge --ask --oneshot media-video/ffmpeg
+ffmpeg -hide_banner -decoders 2>/dev/null | grep v4l2m2m     # 11 decoders, av1_v4l2m2m among them
+```
+
+### GStreamer
+
+For Showtime and other GNOME programs. 2 patches for the V4L2 plugin 1.26.11, both already accepted by GStreamer.
+
+```bash
+cp -r /var/db/repos/o6n/patches/media-plugins/gst-plugins-v4l2 /etc/portage/patches/media-plugins/
+emerge --ask --oneshot media-plugins/gst-plugins-v4l2
+gst-inspect-1.0 v4l2av1dec | head -3
+```
+
+### VLC
+
+3 patches for version 3.0.24.
+
+```bash
+cp -r /var/db/repos/o6n/patches/media-video/vlc /etc/portage/patches/media-video/
+emerge --ask media-video/vlc
+```
+
+### Firefox
+
+1 patch, only for version 161.0, a testing version, which needs a few more testing packages. If Firefox crashes at startup, see [system-desktop.md](system-desktop.md#3-vlc-and-firefox-optional).
+
+```bash
+cp -r /var/db/repos/o6n/patches/www-client/firefox-161.0 /etc/portage/patches/www-client/
+cat > /etc/portage/package.accept_keywords/firefox-vpu <<'EOT'
+=www-client/firefox-161.0 ~arm64
+=www-client/firefox-l10n-161.0 ~arm64
+>=dev-libs/nss-3.133 ~arm64
+>=dev-libs/nspr-4.41 ~arm64       # required by nss-3.134
+>=media-libs/libaom-3.14.1 ~arm64 # firefox-161[system-av1]
+EOT
+emerge --ask =www-client/firefox-161.0
+```
+
+### Chromium
+
+Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 6 patches for version 158: `linux-sandbox`, `hevc` and `bt709` are tested; `v4l2-decode-default`, `untagged-colour-guess` and `hevc-software` **haven't been built yet**. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
+
+```bash
+eselect repository add pf4public git https://github.com/PF4Public/gentoo-overlay.git
+emaint sync -r pf4public
+
+# take only these four packages from that overlay
+echo '*/*::pf4public' > /etc/portage/package.mask/pf4public
+
+cat > /etc/portage/package.unmask/pf4public <<'EOF'
+www-client/ungoogled-chromium::pf4public
+www-client/chromium-common::pf4public
+dev-build/gn::pf4public
+dev-util/esbuild::pf4public
+EOF
+
+cat > /etc/portage/package.accept_keywords/chromium <<'EOF'
+=www-client/ungoogled-chromium-158.0.8127.107_p1 ~arm64
+=dev-build/gn-0.2562 ~arm64
+=dev-util/esbuild-0.28.2 ~arm64
+EOF
+
+cat > /etc/portage/package.use/chromium <<'EOF'
+www-client/ungoogled-chromium wayland X screencast pulseaudio proprietary-codecs -vaapi llvm_slot_23 -llvm_slot_22
+dev-lang/rust-bin rustfmt rustc-dev
+EOF
+
+# the V4L2 decoder, and the build folder on the SSD
+install -d -o portage -g portage -m 775 /var/tmp/notmpfs
+
+cat > /etc/portage/env/chromium-v4l2.conf <<'EOF'
+EXTRA_GN="use_v4l2_codec=true use_av1_hw_decoder=true"
+PORTAGE_TMPDIR="/var/tmp/notmpfs"
+EOF
+
+echo 'www-client/ungoogled-chromium chromium-v4l2.conf' > /etc/portage/package.env/chromium
+
+cp -r /var/db/repos/o6n/patches/www-client/ungoogled-chromium /etc/portage/patches/www-client/
+# only the tested patches:
+rm /etc/portage/patches/www-client/ungoogled-chromium/*-{untagged-colour-guess,hevc-software}.patch
+FEATURES="keepwork" emerge --ask =www-client/ungoogled-chromium-158.0.8127.107_p1
+```
+
+**If the build is interrupted,** run the same command again: with `keepwork` Portage says `WORKDIR is up-to-date, keeping...` and goes on where it stopped, even after a reboot. Without it, it starts again from zero. But `keepwork` doesn't apply patches again: after changing a patch, delete `/var/tmp/portage/www-client/ungoogled-chromium-*` (or wherever `PORTAGE_TMPDIR` points) and build from the start.
+
+## 5. Use it
+
+**ffmpeg** uses the VPU when you name the codec:
+
+```bash
+ffmpeg -c:v hevc_v4l2m2m -i in.mkv -c:v h264_v4l2m2m -b:v 6M out.mp4
+```
+
+**Firefox, VLC and Showtime** choose the VPU by themselves. `vlc --avcodec-hw=none` switches it off.
+
+**Chromium** needs an option, or `chrome://gpu` says "Video Decode: Software only" ([what works](vpu-results.md#chromium)). Chromium turns the hardware decoder on by default only when VA-API is built in; the patch `v4l2-decode-default` does the same for V4L2, so the option isn't needed with it:
+
+```bash
+ungoogled-chromium-beta --enable-features=AcceleratedVideoDecoder      # the name depends on the installed channel
+```
+
+**GStreamer encoders** ignore the bitrate unless rate control is switched on as well:
+
+```bash
+gst-launch-1.0 videotestsrc num-buffers=300 ! video/x-raw,format=NV12,width=1920,height=1080,framerate=30/1 ! \
+  v4l2h264enc extra-controls=c,frame_level_rate_control_enable=1,video_bitrate=6000000 ! \
+  'video/x-h264,level=(string)4.2' ! h264parse ! mp4mux ! filesink location=out.mp4
+```
+
+**Showtime with Mesa 26.3.1** prints `drmPrimeHandleToFD() failed` for every picture with GTK's Vulkan renderer. The video still plays. `GSK_RENDERER=ngl showtime file` avoids it.
+
+To check the pictures, the speed and the players: [vpu-testing.md](vpu-testing.md#do-it).

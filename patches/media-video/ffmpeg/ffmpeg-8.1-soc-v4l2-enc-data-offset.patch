@@ -1,0 +1,29 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] v4l2_m2m: don't count data_offset as packet data
+
+In the V4L2 multi-planar API bytesused includes data_offset. The packet data
+already starts at data_offset, but the packet size was the whole bytesused,
+so every encoded packet ended in data_offset bytes of old buffer content.
+
+Most decoders ignore them. libvpx takes non-zero bytes after a VP9 frame as
+another frame ("Corrupt frame detected", "Bitstream not supported by this
+decoder"): with the CIX P1 (Arm China Linlon) encoder it accepted 4 of 90
+frames. GStreamer subtracts data_offset and isn't affected.
+
+Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc). Upstream FFmpeg
+has the same fault in ff_v4l2_buffer_buf_to_avpkt().
+---
+diff --git a/libavcodec/v4l2_buffers.c b/libavcodec/v4l2_buffers.c
+index 81d7919..61cbf52 100644
+--- a/libavcodec/v4l2_buffers.c
++++ b/libavcodec/v4l2_buffers.c
+@@ -929,6 +929,9 @@ int ff_v4l2_buffer_buf_to_avpkt(AVPacket *pkt, V4L2Buffer *avbuf)
+ 
+     pkt->size = V4L2_TYPE_IS_MULTIPLANAR(avbuf->buf.type) ? avbuf->buf.m.planes[0].bytesused : avbuf->buf.bytesused;
+     pkt->data = (uint8_t*)avbuf->plane_info[0].mm_addr + avbuf->planes[0].data_offset;
++    // For multi-planar buffers bytesused includes data_offset
++    if (V4L2_TYPE_IS_MULTIPLANAR(avbuf->buf.type))
++        pkt->size -= FFMIN(pkt->size, avbuf->planes[0].data_offset);
+     pkt->flags = 0;
+ 
+     if (avbuf->buf.flags & V4L2_BUF_FLAG_KEYFRAME)

@@ -1,0 +1,52 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] v4l2_m2m: 10-bit decoding to P010
+
+For 10-bit streams a decoder can switch its output to V4L2_PIX_FMT_P010 (the
+CIX P1 / Arm China Linlon does, for HEVC Main 10, H.264 High 10, VP9 profile 2
+and 10-bit AV1). The format table had no entry for it, so every frame came out
+with an invalid format: "An invalid frame was output by a decoder".
+
+Add P010, and describe its second plane for software frames and DRM_PRIME
+like that of NV12: it starts after the luma and has the same stride.
+
+Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc).
+---
+diff --git a/libavcodec/v4l2_buffers.c b/libavcodec/v4l2_buffers.c
+index 81d7919..d6f8d0e 100644
+--- a/libavcodec/v4l2_buffers.c
++++ b/libavcodec/v4l2_buffers.c
+@@ -480,9 +480,10 @@ static uint8_t * v4l2_get_drm_frame(V4L2Buffer *avbuf)
+ 
+     case AV_PIX_FMT_NV12:
+     case AV_PIX_FMT_NV21:
++    case AV_PIX_FMT_P010LE:
+ 
+-        layer->format = avbuf->context->av_pix_fmt == AV_PIX_FMT_NV12 ?
+-            DRM_FORMAT_NV12 : DRM_FORMAT_NV21;
++        layer->format = avbuf->context->av_pix_fmt == AV_PIX_FMT_NV12 ? DRM_FORMAT_NV12 :
++            avbuf->context->av_pix_fmt == AV_PIX_FMT_NV21 ? DRM_FORMAT_NV21 : DRM_FORMAT_P010;
+ 
+         if (avbuf->num_planes > 1)
+             break;
+@@ -692,6 +693,7 @@ static int v4l2_buffer_buf_to_swframe(AVFrame *frame, V4L2Buffer *avbuf)
+     switch (avbuf->context->av_pix_fmt) {
+     case AV_PIX_FMT_NV12:
+     case AV_PIX_FMT_NV21:
++    case AV_PIX_FMT_P010LE:
+         if (avbuf->num_planes > 1)
+             break;
+         frame->linesize[1] = frame->linesize[0];
+diff --git a/libavcodec/v4l2_fmt.c b/libavcodec/v4l2_fmt.c
+index 100827b..8c64fdc 100644
+--- a/libavcodec/v4l2_fmt.c
++++ b/libavcodec/v4l2_fmt.c
+@@ -70,6 +70,9 @@ static const struct fmt_conversion {
+ #ifdef V4L2_PIX_FMT_Y16
+     { AV_FMT(GRAY16LE),    AV_CODEC(RAWVIDEO),    V4L2_FMT(Y16) },
+ #endif
++#ifdef V4L2_PIX_FMT_P010
++    { AV_FMT(P010LE),      AV_CODEC(RAWVIDEO),    V4L2_FMT(P010) },
++#endif
+ #ifdef V4L2_PIX_FMT_NV12M
+     { AV_FMT(NV12),        AV_CODEC(RAWVIDEO),    V4L2_FMT(NV12M) },
+ #endif

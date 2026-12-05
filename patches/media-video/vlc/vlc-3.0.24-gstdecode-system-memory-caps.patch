@@ -1,0 +1,89 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] gstdecode: answer decoder caps queries before the pad is linked
+
+decodebin exposes its src pad, and pad_added_cb links it to vlcvideosink,
+only after the decoder has fixed its output caps. Until then the decoder
+sees no downstream and picks its first choice. Decoders that can also
+output DMABuf (the V4L2 decoders since GStreamer 1.24) pick
+video/x-raw(memory:DMABuf), format=DMA_DRM; vlcvideosink refuses it after
+linking ("could not send sticky events") and decoding stalls with no
+picture.
+
+Use decodebin's autoplug-query signal to answer the caps and accept-caps
+queries of autoplugged decoders with what vlcvideosink accepts, so they
+choose system-memory raw video from the start.
+
+Tested on the CIX P1 (Radxa Orion O6N) with GStreamer 1.26.11 v4l2*dec.
+---
+diff --git a/modules/codec/gstreamer/gstdecode.c b/modules/codec/gstreamer/gstdecode.c
+index 33a5b9c..4132f54 100644
+--- a/modules/codec/gstreamer/gstdecode.c
++++ b/modules/codec/gstreamer/gstdecode.c
+@@ -173,6 +173,58 @@ static void pad_added_cb( GstElement *p_ele, GstPad *p_pad, gpointer p_data )
+     }
+ }
+ 
++/* Emitted by decodebin for queries of elements that are not linked
++ * downstream yet. pad_added_cb links decodebin to vlcvideosink only once the
++ * decoder has fixed its output caps, so until then the decoder sees no
++ * downstream and picks its first choice. Decoders that can also output
++ * DMABuf (the V4L2 decoders since GStreamer 1.24) then pick
++ * video/x-raw(memory:DMABuf), format=DMA_DRM, which vlcvideosink refuses
++ * after linking, and decoding stalls. Answer the decoder's caps queries with
++ * what vlcvideosink accepts, so it chooses system-memory video right away. */
++static gboolean autoplug_query_cb( GstElement *p_bin, GstPad *p_pad,
++        GstElement *p_element, GstQuery *p_query, gpointer p_data )
++{
++    VLC_UNUSED( p_bin );
++    VLC_UNUSED( p_pad );
++    decoder_t *p_dec = p_data;
++    decoder_sys_t *p_sys = p_dec->p_sys;
++    GstElementFactory *p_factory = gst_element_get_factory( p_element );
++    gboolean b_ret = FALSE;
++
++    if( p_factory == NULL || !gst_element_factory_list_is_type( p_factory,
++                GST_ELEMENT_FACTORY_TYPE_DECODER ) )
++        return FALSE;
++
++    GstPad *p_sinkpad = gst_element_get_static_pad( p_sys->p_decode_out,
++            "sink" );
++    switch( GST_QUERY_TYPE( p_query ) )
++    {
++        case GST_QUERY_CAPS:
++        {
++            GstCaps *p_filter, *p_caps;
++            gst_query_parse_caps( p_query, &p_filter );
++            p_caps = gst_pad_query_caps( p_sinkpad, p_filter );
++            gst_query_set_caps_result( p_query, p_caps );
++            gst_caps_unref( p_caps );
++            b_ret = TRUE;
++            break;
++        }
++        case GST_QUERY_ACCEPT_CAPS:
++        {
++            GstCaps *p_caps;
++            gst_query_parse_accept_caps( p_query, &p_caps );
++            gst_query_set_accept_caps_result( p_query,
++                    gst_pad_query_accept_caps( p_sinkpad, p_caps ) );
++            b_ret = TRUE;
++            break;
++        }
++        default:
++            break;
++    }
++    gst_object_unref( p_sinkpad );
++    return b_ret;
++}
++
+ static gboolean caps_handoff_cb( GstElement* p_ele, GstCaps *p_caps,
+         gpointer p_data )
+ {
+@@ -564,6 +616,8 @@ static int OpenDecoder( vlc_object_t *p_this )
+                 //G_CALLBACK( no_more_pads_cb ), p_dec );
+         g_signal_connect( G_OBJECT( p_sys->p_decode_in ), "pad-added",
+                 G_CALLBACK( pad_added_cb ), p_dec );
++        g_signal_connect( G_OBJECT( p_sys->p_decode_in ), "autoplug-query",
++                G_CALLBACK( autoplug_query_cb ), p_dec );
+ 
+     }
+ 

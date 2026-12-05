@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Copyright 2026 The gentoo-orion-o6n authors
+# SPDX-License-Identifier: GPL-2.0-only
+# Run the VPU tests and keep the results side by side (docs/vpu-testing.md).
+#
+#   tests/vpu-test run LABEL [ffmpeg gst vlc sizes encode apps big]   default: ffmpeg gst vlc sizes
+#   tests/vpu-test diff LABEL1 LABEL2                                 what changed between two runs
+#   tests/vpu-test list
+#
+# LABEL names the state that is tested, for example "before" and "after".
+# Run it as a normal user on the computer with the VPU. Results: ~/vpu-test/results/LABEL/
+# (VPU_RESULTS changes the folder). Make the clips first: tests/vpu-test-clips.sh
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+res=${VPU_RESULTS:-$HOME/vpu-test/results}
+declare -A script=( [ffmpeg]=vpu-test-ffmpeg.sh [gst]=vpu-test-gst.sh [vlc]=vpu-test-vlc.sh [sizes]=vpu-test-sizes.sh
+                    [encode]=vpu-test-encode-sizes.sh [apps]=vpu-test-apps.sh [big]=vpu-test-apps-big.sh )
+usage() { sed -n '4,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+case ${1:-} in
+run)
+  label=${2:-}; [[ $label =~ ^[A-Za-z0-9._-]+$ ]] || usage
+  shift 2; tests=("$@"); (( ${#tests[@]} )) || tests=(ffmpeg gst vlc sizes)
+  for t in "${tests[@]}"; do [[ -n ${script[$t]:-} ]] || { echo "unknown test: $t" >&2; usage; }; done
+  mkdir -p "$res/$label"
+  bash "$here/vpu-test-versions.sh" | tee "$res/$label/versions.txt" || true
+  for t in "${tests[@]}"; do
+    echo "######## $t"
+    bash "$here/${script[$t]}" 2>&1 | { grep -vE "dbus-daemon|xdg-desktop-portal" || true; } | tee "$res/$label/$t.txt" || true
+  done
+  echo "results: $res/$label/"
+  ;;
+diff)
+  [[ -n ${2:-} && -n ${3:-} ]] || usage
+  a=$res/$2; b=$res/$3; [[ -d $a && -d $b ]] || { echo "no such run; see: tests/vpu-test list" >&2; exit 2; }
+  # times and speeds differ a little in every run: leave them out, compare them by eye
+  norm() { grep -vE '^CPU libvpx|^ *[0-9]+ frame=|load average|^20[0-9-]+ [0-9:]+$' "$1" | sed -E 's/CPU [0-9.]+\+[0-9.]+ s/CPU T/g; s/[0-9.]+ s\b/T s/g; s/[0-9.]+ fps/N fps/g; s/start after [0-9]+ ms/start after T ms/; s/  +/ /g; /vp8 decoder/s/frame= *[0-9]+ *//; s/(average:[0-9]+\.[0-9])[0-9]+/\1/g'; }
+  for f in "$a"/*.txt; do
+    t=$(basename "$f"); [[ -f $b/$t ]] || { echo "== ${t%.txt}: only in $2"; continue; }
+    if d=$(diff <(norm "$f") <(norm "$b/$t")); then echo "== ${t%.txt}: same results"; else echo "== ${t%.txt}: CHANGED (< $2, > $3)"; echo "$d" | grep '^[<>]'; fi
+  done
+  ;;
+list) ls -1 "$res" 2>/dev/null || echo "no runs yet" ;;
+*) usage ;;
+esac

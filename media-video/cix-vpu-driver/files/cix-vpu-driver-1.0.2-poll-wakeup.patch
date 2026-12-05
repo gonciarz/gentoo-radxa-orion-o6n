@@ -1,0 +1,56 @@
+From: gentoo-orion-o6n
+Subject: [PATCH] mvx: wake a poll() that started before STREAMON
+
+mvx_v4l2_poll() calls vb2_poll() for a queue only while that queue is
+streaming. A poll() that starts before STREAMON of the CAPTURE queue
+therefore never registers on its done_wq, and poll_wait() can't add it
+later (see the comment in vb2_core_poll()). When the decoded pictures come
+back, nobody wakes the sleeping poll(); it only returns if an event or an
+OUTPUT buffer arrives.
+
+Chromium's V4L2 stateful decoder hits this: it arms one poll() per Decode()
+call on a single thread. After the source change event, the next poll()
+can start before CAPTURE STREAMON. If the firmware returns all OUTPUT
+buffers before the first decoded picture, the poll() goes back to sleep
+and the video never starts (no picture, no error); about 1 in 6 HEVC
+starts at 1080p.
+
+Wake fh->wait, on which every poll() waits from its first call, for every
+buffer that comes back and on a firmware error. A spare wakeup only makes
+poll() look again. Waking only for the first buffer after STREAMON would
+leave a gap: if another thread dequeues that buffer before the poll()
+looks, the poll() sleeps again and may never be woken.
+
+The full fix would be to set up both vb2 queues at open, as v4l2-mem2mem
+drivers do, so that poll() can always register on both; this driver sets
+them up at REQBUFS and again after REQBUFS 0, which also reinitialises
+done_wq, so registering on it before STREAMON isn't safe.
+
+---
+--- a/driver/if/v4l2/mvx_v4l2_session.c
++++ b/driver/if/v4l2/mvx_v4l2_session.c
+@@ -450,6 +450,14 @@
+ 
+             if (vb != NULL)
+                 vb2_buffer_done(vb, state);
++
++            /*
++             * mvx_v4l2_poll() registers on a queue only while it streams,
++             * so a poll() that started before STREAMON is never woken by
++             * this queue. Wake it through fh->wait, on which every poll()
++             * waits.
++             */
++            wake_up_all(&vsession->fh.wait);
+         }
+ 
+         break;
+@@ -516,6 +524,9 @@
+                                     vsession->port[i].dir);
+         }
+ 
++        /* the same for a poll() that started before STREAMON */
++        wake_up_all(&vsession->fh.wait);
++
+         break;
+     }
+     default:
