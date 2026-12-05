@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] mvx_session: TRY_FMT keeps the frame size while the stream size is unknown
 
 For a decoder, try_format() sets the capture (frame) size to the size of

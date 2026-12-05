@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-test-versions: what is being tested: kernel, packages, patches and the loaded driver. Changes nothing.
 # tests/vpu-test run saves this with the results.

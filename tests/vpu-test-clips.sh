@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-test-clips: make the 1080p test clips the vpu-test-* scripts need, with CPU encoders.
 # Existing files are kept. Run this first, as a normal user: bash tests/vpu-test-clips.sh

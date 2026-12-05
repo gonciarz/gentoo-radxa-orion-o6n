@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] mvx: don't allocate more decoded frames than the VPU can map
 
 The frame buffer region of the VPU is 2 GB. 20 buffers of 8K P010 (FFmpeg's

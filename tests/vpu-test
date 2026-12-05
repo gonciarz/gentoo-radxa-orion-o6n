@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # Run the VPU tests and keep the results side by side (docs/vpu-testing.md).
 #

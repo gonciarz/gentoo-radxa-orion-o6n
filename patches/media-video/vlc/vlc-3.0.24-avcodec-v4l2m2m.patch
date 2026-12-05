@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] avcodec: use FFmpeg's V4L2 m2m decoders as hardware decoders on Linux
 
 Stateful V4L2 memory-to-memory decoders (the video units of many Arm SoCs:

@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] v4l2_m2m: 10-bit decoding to P010
 
 For 10-bit streams a decoder can switch its output to V4L2_PIX_FMT_P010 (the

@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] mvx_ext_v4l2: include linux/string.h, use strscpy
 
 Kernel 7.3 no longer pulls <linux/string.h> into this file through other

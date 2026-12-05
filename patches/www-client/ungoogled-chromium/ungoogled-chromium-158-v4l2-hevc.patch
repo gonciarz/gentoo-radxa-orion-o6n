@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] media/gpu/v4l2: decode HEVC with stateful decoders
 
 The decoder is offered for HEVC if the driver supports it, but Decode() is not

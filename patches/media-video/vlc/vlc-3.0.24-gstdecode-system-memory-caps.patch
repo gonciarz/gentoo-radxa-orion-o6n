@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] gstdecode: answer decoder caps queries before the pad is linked
 
 decodebin exposes its src pad, and pad_added_cb links it to vlcvideosink,

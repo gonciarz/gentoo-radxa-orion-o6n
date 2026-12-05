@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-ff-crash-test: five videos at once in Firefox, again and again, in an invisible desktop (headless
 # mutter), to catch the crash of the decoding process (RDD) and its backtrace.

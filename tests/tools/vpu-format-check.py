@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 """Check the VPU's frame formats against the V4L2 definition.
 

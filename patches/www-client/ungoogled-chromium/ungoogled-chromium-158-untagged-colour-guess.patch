@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] media: same color space guess for untagged video in all decoders
 
 For video without any color information (ITU-T H.273 "unspecified"),

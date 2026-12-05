@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n (backport, unchanged except paths)
+From: gentoo-radxa-orion-o6n (backport, unchanged except paths)
 Subject: [PATCH] v4l2: Add v4l2av1dec stateful decoder support (backport to 1.26.11)
 
 Backport of GStreamer commit 5a64d7b05fca24af36d6f5faf8960c208b21e6ae

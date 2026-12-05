@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-test-gst: every VPU codec through GStreamer, decode and encode, compared with the CPU (ffmpeg).
 # Writes no files. Run as a normal user: bash tests/vpu-test-gst.sh

@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] v4l2_buffers: chroma row length for single-plane NV12/NV21/P010
 
 Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc).

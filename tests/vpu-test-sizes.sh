@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-test-sizes: decode every codec at given picture sizes on the VPU and compare every frame with the
 # CPU decoder; show the driver's stride and the speed. Clips are made in memory, no files are written.

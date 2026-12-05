@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] gstdecode: set b_progressive from the caps
 
 The pictures from GStreamer were never marked as progressive, so VLC took

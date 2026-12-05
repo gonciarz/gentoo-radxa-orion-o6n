@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-test-vlc: VLC without a window, default route (avcodec) and GStreamer route (gstdecode), on the VPU
 # and, as a control, with software decoders. Compares the pictures VLC puts out with the CPU decoder of

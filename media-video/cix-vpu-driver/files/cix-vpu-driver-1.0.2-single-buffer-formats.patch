@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] v4l2: deliver NV12, NV21, YUV420 and P010 as one buffer
 
 V4L2 defines NV12, NV21, YUV420 (YU12) and P010 as single-buffer formats:

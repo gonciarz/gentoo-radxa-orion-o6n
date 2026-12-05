@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Copyright 2026 The gentoo-orion-o6n authors
+// Copyright 2026 The gentoo-radxa-orion-o6n authors
 // v4l2dec-test: decode a file's video with an ffmpeg *_v4l2m2m decoder the way
 // Firefox does (get_format picks DRM_PRIME, one packet in, then drain frames),
 // and print when the first frame comes out. Used for the Firefox VP9 start

@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] gpu sandbox: allow V4L2 codecs on desktop Linux
 
 With use_v4l2_codec=true the decoder looks for /dev/video0..255 on Linux, but

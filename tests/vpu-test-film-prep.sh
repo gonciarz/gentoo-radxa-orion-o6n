@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-test-film-prep: a real film scene in 4K and 2560x1440 at 60 pictures per second, in several codecs.
 # Big Buck Bunny, (c) Blender Foundation, CC BY 3.0, https://peach.blender.org (download: 670 MB).

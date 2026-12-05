@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] mvx: align decoded frame strides to 64 bytes; fix dqbuf memory check
 
 Decoded frames had strides that are a multiple of 16. That is enough when

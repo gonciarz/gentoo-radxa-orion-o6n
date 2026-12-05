@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] mvx: use the standard P010 for 10-bit streams
 
 For 10-bit streams the decoder switches its output from the multi-buffer 8-bit

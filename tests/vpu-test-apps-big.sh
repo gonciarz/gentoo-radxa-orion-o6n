@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 # vpu-test-apps-big: 1440p, 4K and 8K clips of every codec in Showtime, VLC, Firefox and Chromium, without a
 # screen (headless mutter, real GPU). Reports the decoder and how many pictures were shown and dropped.

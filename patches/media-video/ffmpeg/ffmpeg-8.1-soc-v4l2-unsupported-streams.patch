@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] v4l2_m2m_dec: refuse unsupported HEVC and VP9, end after a fatal error
 
 1. Check the HEVC profile against the device's list, as for the other codecs.

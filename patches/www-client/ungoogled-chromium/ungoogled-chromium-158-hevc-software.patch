@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] media: HEVC software decoding with the bundled FFmpeg (arm64)
 
 Chromium ships no software HEVC decoder: its FFmpeg is built with H.264

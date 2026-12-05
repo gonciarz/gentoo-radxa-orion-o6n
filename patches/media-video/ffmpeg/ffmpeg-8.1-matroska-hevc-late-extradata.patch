@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] avformat/matroskaenc: allow HEVC extradata from the first packet
 
 Plain ffmpeg; independent of the soc patch.

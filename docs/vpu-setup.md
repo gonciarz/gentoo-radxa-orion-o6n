@@ -25,7 +25,7 @@ ls /sys/bus/acpi/devices | grep CIXH3010
 
 ```bash
 emerge --ask app-eselect/eselect-repository dev-vcs/git
-eselect repository add o6n git https://github.com/gonciarz/gentoo-orion-o6n.git
+eselect repository add o6n git https://github.com/gonciarz/gentoo-radxa-orion-o6n.git
 emaint sync -r o6n
 ```
 

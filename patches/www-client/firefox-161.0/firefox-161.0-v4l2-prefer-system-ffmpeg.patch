@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] PDMFactory: prefer system FFmpeg before ffvpx when it has V4L2 m2m decoders
 
 ffvpx has no V4L2 m2m decoders. In the RDD process it comes before the

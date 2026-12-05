@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] mvx: wake a poll() that started before STREAMON
 
 mvx_v4l2_poll() calls vb2_poll() for a queue only while that queue is

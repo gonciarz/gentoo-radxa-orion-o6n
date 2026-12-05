@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 The gentoo-orion-o6n authors
+# Copyright 2026 The gentoo-radxa-orion-o6n authors
 # SPDX-License-Identifier: GPL-2.0-only
 """video-compare: how similar are two videos, frame by frame? Needs only ffmpeg and Python.
 

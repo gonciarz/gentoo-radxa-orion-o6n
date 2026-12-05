@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] v4l2_m2m_dec: don't send extradata for AV1
 
 Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc).

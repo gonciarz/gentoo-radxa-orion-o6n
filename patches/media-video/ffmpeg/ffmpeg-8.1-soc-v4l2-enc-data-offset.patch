@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] v4l2_m2m: don't count data_offset as packet data
 
 In the V4L2 multi-planar API bytesused includes data_offset. The packet data

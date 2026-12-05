@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] ozone: convert BT.709 video with BT.709, except on ChromeOS
 
 Pictures from a hardware decoder are converted to RGB by the GL driver, which

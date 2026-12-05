@@ -1,4 +1,4 @@
-From: gentoo-orion-o6n
+From: gentoo-radxa-orion-o6n
 Subject: [PATCH] v4l2_m2m_dec: keep the packet's DTS when there is no PTS
 
 set_best_effort_pts() replaces pkt_dts by pts in every decoded frame. When a
