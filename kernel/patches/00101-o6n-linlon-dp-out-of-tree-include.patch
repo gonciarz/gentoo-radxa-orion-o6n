@@ -4,6 +4,10 @@ Since Linux 6.9, $(src) is already the full source path in builds with O=,
 so $(srctree)/$(src) gives the source path twice and include/ is not found.
 -I $(src) works for both in-tree builds and builds with O=.
 
+Previous work: the same change was posted earlier by danste22 as
+https://github.com/cixtech/cix-linux-main/pull/72 (2026-10-28; again as #97).
+Drop this patch when CIX merges it.
+
 --- a/drivers/gpu/drm/cix/linlon-dp/Makefile
 +++ b/drivers/gpu/drm/cix/linlon-dp/Makefile
 @@ -4,2 +4,2 @@

@@ -3,9 +3,12 @@ Subject: [PATCH] mvx: VP8 decoding up to 4096x4096
 
 The driver announces at most 2048x2048 for VP8, although the hardware decodes
 up to 4096x4096. Clients that look at VIDIOC_ENUM_FRAMESIZES or the format
-limits refuse 4K VP8. Reported at CIX by perlowja, with measurements and this fix:
+limits refuse 4K VP8. The encoder keeps 2048x2048, which wasn't measured there.
+
+Original author: perlowja, who found the limit, measured it and proposed this
+fix (same change, written shorter here):
 https://github.com/cixtech/cix_opensource__vpu_driver/issues/5
-The encoder keeps 2048x2048, which wasn't measured there.
+Suggested-by: perlowja (https://github.com/perlowja)
 ---
 diff --git a/driver/if/mvx_session.c b/driver/if/mvx_session.c
 index 6bcfb3f..ea9c598 100755

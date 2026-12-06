@@ -1,6 +1,7 @@
 From: gentoo-radxa-orion-o6n (backport, unchanged except paths)
 Subject: [PATCH] v4l2object: accept any colorimetry on coded OUTPUT caps (backport to 1.26.11)
 
+Original author: Ben Ashby.
 Backport of GStreamer commit 49bbe171812b348677e2145898d40d97443e3f95
 (author Ben Ashby, merge request 12602, fixes GStreamer issue #5142), in main since
 2026-10-12. Without it, V4L2 decoders refuse streams whose colorimetry

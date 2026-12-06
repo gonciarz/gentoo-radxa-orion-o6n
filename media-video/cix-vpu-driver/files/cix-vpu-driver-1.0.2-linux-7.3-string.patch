@@ -4,6 +4,11 @@ Subject: [PATCH] mvx_ext_v4l2: include linux/string.h, use strscpy
 Kernel 7.3 no longer pulls <linux/string.h> into this file through other
 headers, so strncpy is undeclared and the build fails. Include it directly
 and use strscpy, which always terminates the device name.
+
+Previous work: the same strscpy change was posted earlier by EvilOlaf
+(https://github.com/cixtech/cix_opensource__vpu_driver/pull/9, 2026-10-20)
+and danste22 (https://github.com/cixtech/cix_opensource__vpu_driver/pull/10,
+2026-11-12). Drop this patch when one of them is merged.
 ---
 --- a/driver/if/v4l2/mvx_ext_v4l2.c	2026-11-29 19:35:47.752749773 +0100
 +++ b/driver/if/v4l2/mvx_ext_v4l2.c	2026-11-29 19:35:47.761371323 +0100

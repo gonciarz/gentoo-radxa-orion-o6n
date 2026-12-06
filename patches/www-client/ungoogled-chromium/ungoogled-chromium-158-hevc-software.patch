@@ -15,7 +15,8 @@ purpose. For your own builds only.
 Needs the bundled FFmpeg (USE="-system-ffmpeg", the default) and
 proprietary codecs. Only the linux/arm64 FFmpeg configuration is changed.
 
-Ported to 158 from enable-hevc-ffmpeg-decoding.patch and
+Original author: Sta Zhu. Ported to 158 from
+enable-hevc-ffmpeg-decoding.patch and
 add-hevc-ffmpeg-decoder-parser.patch of
 https://github.com/StaZhu/enable-chromium-hevc-hardware-decoding
 (MIT License, Copyright (c) 2022 Sta Zhu).

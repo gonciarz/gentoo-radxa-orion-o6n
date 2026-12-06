@@ -67,11 +67,14 @@ This overlay only packages and fixes other people's work. The credit belongs fir
 | AV1 decoder for GStreamer's V4L2 plugin (backported here) | Deepa Guthyappa Madivalara (Qualcomm), based on work by Hsia-Jun (Randy) Li (Synaptics): [commit 5a64d7b](https://github.com/GStreamer/gstreamer/commit/5a64d7b05fca24af36d6f5faf8960c208b21e6ae) |
 | Colorimetry fix in GStreamer (backported here) | Ben Ashby: [commit 49bbe17](https://github.com/GStreamer/gstreamer/commit/49bbe171812b348677e2145898d40d97443e3f95) |
 | VP8 up to 4096x4096 in the VPU driver | found, measured and reported with a fix by perlowja: [issue 5](https://github.com/cixtech/cix_opensource__vpu_driver/issues/5) |
+| `dqbuf` memory check in the VPU driver (part of the stride patch) | Cix Technology Group, from their kernel 6.6 line (commit 523663b on `cix_p1_k6.6_master`) |
+| Progressive pictures in VLC's GStreamer decoder (backported to 3.0 here) | Yann Lochet: [VLC commit 5d15332](https://code.videolan.org/videolan/vlc/-/commit/5d15332234a7d5eb58964827ec1531043edcf7c3) |
+| HEVC software decoding in Chromium (ported to 158 here) | Sta Zhu: [enable-chromium-hevc-hardware-decoding](https://github.com/StaZhu/enable-chromium-hevc-hardware-decoding) (MIT) |
 | NPU driver | Arm Technology (China) and Cix Technology Group: [cix_opensource__npu_driver](https://github.com/cixtech/cix_opensource__npu_driver); fixes and additions by Reonarudo: [sky1-zhouyi-v3-driver](https://github.com/Reonarudo/sky1-zhouyi-v3-driver) |
 | NPU libraries | Arm China's open [Compass_NPU_Driver](https://github.com/Arm-China/Compass_NPU_Driver); CIX's closed packages, published by Radxa: [cix-prebuilt](https://github.com/radxa-pkg/cix-prebuilt); the [tinygrad backend](https://github.com/Reonarudo/tinygrad/tree/zhouyi) by Reonarudo |
-| The programs themselves | the [FFmpeg](https://ffmpeg.org), [GStreamer](https://gstreamer.freedesktop.org), [VLC](https://www.videolan.org), [Firefox](https://www.mozilla.org/firefox/) and [Showtime](https://apps.gnome.org/Showtime/) projects, and the [Gentoo](https://www.gentoo.org) developers who package them |
+| The programs themselves | the [FFmpeg](https://ffmpeg.org), [GStreamer](https://gstreamer.freedesktop.org), [VLC](https://www.videolan.org), [Firefox](https://www.mozilla.org/firefox/), [Chromium](https://www.chromium.org), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) and [Showtime](https://apps.gnome.org/Showtime/) projects, and the [Gentoo](https://www.gentoo.org) developers who package them |
 
-EvilOlaf ([pull request 9](https://github.com/cixtech/cix_opensource__vpu_driver/pull/9)) and danste22 ([pull request 10](https://github.com/cixtech/cix_opensource__vpu_driver/pull/10)) also sent CIX fixes for building the driver with newer kernels.
+Two of our patches are the same as fixes others sent to CIX first: EvilOlaf ([pull request 9](https://github.com/cixtech/cix_opensource__vpu_driver/pull/9)) and danste22 ([pull request 10](https://github.com/cixtech/cix_opensource__vpu_driver/pull/10)) for building the VPU driver with kernel 7.3, and danste22 ([cix-linux-main pull request 72](https://github.com/cixtech/cix-linux-main/pull/72)) for the display driver in a separate build folder (`kernel/patches/00101-…`).
 
 Is someone missing or named wrongly? Please open an issue.
 

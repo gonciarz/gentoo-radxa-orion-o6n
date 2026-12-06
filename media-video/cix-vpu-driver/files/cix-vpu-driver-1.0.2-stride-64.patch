@@ -14,6 +14,9 @@ application asks for isn't changed.
 
 Also compare vb->memory, not vb->type, with V4L2_MEMORY_* in dqbuf, as CIX
 did in its kernel 6.6 line (p1_v3.0.0, 523663b).
+
+Original author of the dqbuf part: CIX, commit 523663b ("2026Q3 RC2.3") on
+https://github.com/cixtech/cix_opensource__vpu_driver/tree/cix_p1_k6.6_master
 ---
 diff --git a/driver/if/mvx_buffer.c b/driver/if/mvx_buffer.c
 index 9101ac2..38a1525 100755

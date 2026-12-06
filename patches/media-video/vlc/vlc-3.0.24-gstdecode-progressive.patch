@@ -5,6 +5,10 @@ The pictures from GStreamer were never marked as progressive, so VLC took
 every video as interlaced ("Detected interlaced video"), added its "blend"
 deinterlace filter and blurred motion. VLC master sets the flag; this is the
 same for 3.0.
+
+Original author: Yann Lochet. Backport of the b_progressive lines of VLC
+master commit 5d15332234a7d5eb58964827ec1531043edcf7c3 ("gstdecode: add
+format negotiation", 2022-12-05), unchanged.
 ---
 diff --git a/modules/codec/gstreamer/gstdecode.c b/modules/codec/gstreamer/gstdecode.c
 index 33a5b9c..79b278a 100644
