@@ -1,0 +1,42 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] v4l2: decode 10-bit streams to P010 on stateful decoders
+
+A stateful V4L2 decoder may list 8-bit formats as well as P010 for a 10-bit
+stream, as the CIX VPU (amvx) does. VideoDecoderPipeline prefers NV12 over
+P010, so the decoder converts every picture to 8 bits and two bits are lost;
+HDR video needs them.
+
+When the driver offers P010, offer only P010. This is the TODO in
+EnumeratePixelLayoutCandidates().
+
+Applies after ungoogled-chromium-158-v4l2-hevc.patch.
+---
+--- a/media/gpu/v4l2/v4l2_stateful_video_decoder.cc
++++ b/media/gpu/v4l2/v4l2_stateful_video_decoder.cc
+@@ -11,6 +11,8 @@
+ #include <sys/eventfd.h>
+ #include <sys/ioctl.h>
+ 
++#include <algorithm>
++
+ #include "base/compiler_specific.h"
+ #include "base/containers/heap_array.h"
+ #include "base/functional/callback_helpers.h"
+@@ -840,6 +842,17 @@
+     VLOG(2) << "CAPTURE queue candidate format: "
+             << candidate_fourcc->ToString() << ", " << coded_size.ToString();
+   }
++
++  // A driver that also offers a 10-bit format for a 10-bit stream would
++  // otherwise lose two bits: the pipeline prefers NV12 over P010, and the
++  // decoder then converts the picture to 8 bits. Offer only P010 then.
++  const auto p010 =
++      std::ranges::find(candidates, Fourcc(Fourcc::P010),
++                        &ImageProcessor::PixelLayoutCandidate::fourcc);
++  if (p010 != candidates.end()) {
++    VLOG(2) << "10-bit stream: using P010 only";
++    return {*p010};
++  }
+   return candidates;
+ }
+ 

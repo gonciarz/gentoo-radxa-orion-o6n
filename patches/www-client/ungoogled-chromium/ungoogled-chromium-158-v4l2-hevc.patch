@@ -1,17 +1,38 @@
-From: gentoo-radxa-orion-o6n
-Subject: [PATCH] media/gpu/v4l2: decode HEVC with stateful decoders
+From: qi hou (NXP)
+Subject: [PATCH] media/gpu/v4l2: Add HEVC support to V4L2StatefulVideoDecoder
 
-The decoder is offered for HEVC if the driver supports it, but Decode() is not
-implemented and refuses the first buffer, so playback ends with
-PIPELINE_ERROR_DECODE. Chromium has no software decoder for HEVC either.
+V4L2StatefulVideoDecoder rejects HEVC streams with NOTIMPLEMENTED(), although
+stateful V4L2 decoders support V4L2_PIX_FMT_HEVC. Add HEVC to the stateful
+input codecs and the profile table, give it as many input buffers as H.264,
+and pass its buffers to the driver like VP8 and VP9.
 
-Pass the buffers to the driver as for VP8, VP9 and AV1. H.264 needs its
-reassembler only for clients that send single slices; <video> and Media Source
-deliver whole pictures.
+Original author: qi hou (NXP), Chromium CL 8181726, patch set 1
+(https://chromium-review.googlesource.com/c/chromium/src/+/8181726), not
+merged. Ported to 158: the V4L2_CID_MPEG_VIDEO_HEVC_PROFILE entry of the CL is
+already in 158 and left out here. Replaces this repository's own v4l2-hevc
+patch, which only removed the NOTIMPLEMENTED() branch.
 ---
---- a/media/gpu/v4l2/v4l2_stateful_video_decoder.cc	2026-12-04 10:01:22.882465325 +0100
-+++ b/media/gpu/v4l2/v4l2_stateful_video_decoder.cc	2026-12-04 10:01:22.925048079 +0100
-@@ -516,12 +516,9 @@ void V4L2StatefulVideoDecoder::Decode(sc
+--- a/media/gpu/v4l2/v4l2_stateful_video_decoder.cc
++++ b/media/gpu/v4l2/v4l2_stateful_video_decoder.cc
+@@ -406,12 +406,13 @@
+   }
+   DCHECK_EQ(v4l2_format->fmt.pix_mp.pixelformat, profile_as_v4l2_fourcc);
+ 
+-  const bool is_h264 =
+-      VideoCodecProfileToVideoCodec(config.profile()) == VideoCodec::kH264;
+-  constexpr size_t kNumInputBuffersH264 = 16;
++  const auto codec = VideoCodecProfileToVideoCodec(config.profile());
++  const bool is_h264 = codec == VideoCodec::kH264;
++  const bool is_hevc = codec == VideoCodec::kHEVC;
++  constexpr size_t kNumInputBuffersNALU = 16;
+   constexpr size_t kNumInputBuffersVPx = 2;
+   const auto num_input_buffers =
+-      is_h264 ? kNumInputBuffersH264 : kNumInputBuffersVPx;
++      (is_h264 || is_hevc) ? kNumInputBuffersNALU : kNumInputBuffersVPx;
+   if (OUTPUT_queue_->AllocateBuffers(num_input_buffers, V4L2_MEMORY_MMAP,
+                                      /*incoherent=*/false) <
+       num_input_buffers) {
+@@ -516,11 +517,6 @@
        decoder_buffer_and_callbacks_.push(std::move(a));
      }
  
@@ -21,8 +42,26 @@ deliver whole pictures.
 -    std::move(decode_cb).Run(DecoderStatus::Codes::kUnsupportedCodec);
 -    return;
    } else {
-+    // This includes HEVC: the demuxers deliver whole access units, already
-+    // converted to Annex B (VideoDecoderPipeline::NeedsBitstreamConversion()).
      decoder_buffer_and_callbacks_.emplace(std::move(buffer),
                                            std::move(decode_cb));
-   }
+--- a/media/gpu/v4l2/v4l2_utils.cc
++++ b/media/gpu/v4l2/v4l2_utils.cc
+@@ -383,6 +383,8 @@
+ #if BUILDFLAG(ENABLE_HEVC_PARSER_AND_HW_DECODER)
+         {HEVCPROFILE_MAIN, MAKE_V4L2_CODEC_PAIR(V4L2_PIX_FMT_HEVC, SLICE)},
+         {HEVCPROFILE_MAIN10, MAKE_V4L2_CODEC_PAIR(V4L2_PIX_FMT_HEVC, SLICE)},
++        {HEVCPROFILE_MAIN_STILL_PICTURE,
++         MAKE_V4L2_CODEC_PAIR(V4L2_PIX_FMT_HEVC, SLICE)},
+ #endif  // BUILDFLAG(ENABLE_HEVC_PARSER_AND_HW_DECODER)
+         {VP8PROFILE_ANY, MAKE_V4L2_CODEC_PAIR(V4L2_PIX_FMT_VP8, FRAME)},
+         {VP9PROFILE_PROFILE0, MAKE_V4L2_CODEC_PAIR(V4L2_PIX_FMT_VP9, FRAME)},
+@@ -659,6 +661,9 @@
+   // V4L2 stateful formats (don't end up with _SLICE or _FRAME) supported.
+   constexpr std::array<uint32_t, 4> kSupportedStatefulInputCodecs = {
+       V4L2_PIX_FMT_H264,
++#if BUILDFLAG(ENABLE_HEVC_PARSER_AND_HW_DECODER)
++      V4L2_PIX_FMT_HEVC,
++#endif  // BUILDFLAG(ENABLE_HEVC_PARSER_AND_HW_DECODER)
+       V4L2_PIX_FMT_VP8,
+       V4L2_PIX_FMT_VP9,
+   };

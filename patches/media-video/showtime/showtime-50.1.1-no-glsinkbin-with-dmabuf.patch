@@ -1,0 +1,31 @@
+play: don't wrap the sink in glsinkbin when GDK can import DMA-BUFs
+
+With glsinkbin, decoded DMA-BUFs (for example from a V4L2 hardware decoder)
+are converted into GL textures. GTK's default Vulkan renderer then has to
+export each GL texture as a DMA-BUF again. Mesa's panfrost GL driver can't
+export textures it allocated as private, so on Mali (panthor) every frame
+prints "MESA: error: drmPrimeHandleToFD() failed (err=22)" and GTK falls
+back to a copy. gtk4paintablesink can take the DMA-BUFs directly, which both
+GL and Vulkan renderers import (GTK >= 4.14).
+
+diff --git a/showtime/play.py b/showtime/play.py
+index 832fec6..807fbd7 100644
+--- a/showtime/play.py
++++ b/showtime/play.py
+@@ -41,8 +41,14 @@ def gst_play_setup(
+     paintable = paintable_sink.props.paintable  # pyright: ignore[reportAttributeAccessIssue]
+     picture.props.paintable = paintable
+ 
+-    # OpenGL doesn't work on macOS properly
+-    if paintable.props.gl_context and system != "Darwin":
++    # OpenGL doesn't work on macOS properly.
++    # When GDK can import DMA-BUFs, gtk4paintablesink takes them directly. Going
++    # through glsinkbin would convert them into GL textures, which the Vulkan
++    # renderer then has to export again; drivers that can't export them (panfrost)
++    # fail on every frame and GTK falls back to a copy.
++    display = Gdk.Display.get_default()
++    can_dmabuf = bool(display and display.get_dmabuf_formats().get_n_formats())
++    if paintable.props.gl_context and system != "Darwin" and not can_dmabuf:
+         gl_sink = Gst.ElementFactory.make("glsinkbin")
+         gl_sink.props.sink = paintable_sink  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
+         sink = gl_sink

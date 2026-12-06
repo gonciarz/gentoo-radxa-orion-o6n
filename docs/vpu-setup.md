@@ -90,6 +90,16 @@ emerge --ask --oneshot media-plugins/gst-plugins-v4l2
 gst-inspect-1.0 v4l2av1dec | head -3
 ```
 
+### Showtime
+
+1 patch for Showtime 50.1.1. Showtime sends the pictures through OpenGL (`glsinkbin`); GTK's Vulkan renderer then has to export them from OpenGL again, which Mesa's Mali OpenGL driver can't: since Mesa 26.3 it prints `drmPrimeHandleToFD() failed` for every picture, and GTK copies them instead. With the patch, Showtime hands the VPU's pictures to GTK directly.
+
+```bash
+mkdir -p /etc/portage/patches/media-video
+cp -r /var/db/repos/o6n/patches/media-video/showtime /etc/portage/patches/media-video/
+emerge --ask --oneshot media-video/showtime
+```
+
 ### VLC
 
 3 patches for version 3.0.24.
@@ -117,7 +127,7 @@ emerge --ask =www-client/firefox-161.0
 
 ### Chromium
 
-Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 6 patches for version 158, all tested: `linux-sandbox`, `hevc`, `bt709`, `v4l2-decode-default`, `untagged-colour-guess` and `hevc-software`. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself, so leave it out if you don't want it. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
+Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 9 patches for version 158. Tested: `linux-sandbox`, `hevc`, `bt709`, `v4l2-decode-default`, `untagged-colour-guess`, `v4l2-p010`, `v4l2-single-plane-p010` and `hevc-software`. Not yet built: `libyuv-arm64-exact-blue`, the fix for the too-weak blue of software-decoded 10-bit video ([results](vpu-results.md#chromium)); leave it out if you want only tested patches. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself, so leave it out if you don't want it. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
 
 ```bash
 eselect repository add pf4public git https://github.com/PF4Public/gentoo-overlay.git
@@ -185,6 +195,6 @@ gst-launch-1.0 videotestsrc num-buffers=300 ! video/x-raw,format=NV12,width=1920
   'video/x-h264,level=(string)4.2' ! h264parse ! mp4mux ! filesink location=out.mp4
 ```
 
-**Showtime with Mesa 26.3.1** prints `drmPrimeHandleToFD() failed` for every picture with GTK's Vulkan renderer. The video still plays. `GSK_RENDERER=ngl showtime file` avoids it.
+**Showtime without its patch** ([Showtime](#showtime)) prints `drmPrimeHandleToFD() failed` for every picture with Mesa 26.3 and GTK's Vulkan renderer. The video still plays. `GSK_RENDERER=ngl showtime file` avoids it too.
 
 To check the pictures, the speed and the players: [vpu-testing.md](vpu-testing.md#do-it).

@@ -1,0 +1,36 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] libyuv: exact U-to-blue factor on arm64
+
+libyuv clamps the U-to-B factor of its YUV-to-RGB matrices to 128 unless
+LIBYUV_UNLIMITED_DATA is defined: BT.709 limited range needs 135
+(round(2.112 * 64)), BT.2020 137, BT.601 129. The clamp is for the x86 SIMD
+code, where pmaddubsw takes the factor as a signed byte. The Arm code keeps
+the factors as unsigned bytes and multiplies unsigned (NEON umull, SVE
+umullb), so 135 fits; Chromium's own Android.bp for libyuv already builds
+with LIBYUV_UNLIMITED_DATA.
+
+With the clamp, Cb adds 5.6% too little to blue in BT.709. Chromium shows
+this in software-decoded 10-bit video on Linux, which it converts to RGB on
+the CPU with libyuv (I010ToARGBMatrixFilter): fitted against the frame, blue
+was Y + 1.751 Cb instead of Y + 1.856 Cb, red and green were right.
+
+Define LIBYUV_UNLIMITED_DATA for arm64, only in the target that compiles
+row_common.cc, the one file that reads it.
+---
+--- a/third_party/libyuv/BUILD.gn
++++ b/third_party/libyuv/BUILD.gn
+@@ -188,7 +188,14 @@
+   configs += [ ":libyuv_config" ]
+   defines = []
+   deps = []
+ 
++  # The x86 SIMD code needs the U-to-B factor clamped to 128 (signed bytes).
++  # The Arm code multiplies unsigned, so use the exact factors, as the
++  # Android build does. Without this, BT.709 and BT.2020 blue is too weak.
++  if (current_cpu == "arm64") {
++    defines += [ "LIBYUV_UNLIMITED_DATA" ]
++  }
++
+   if (libyuv_symbols_visible) {
+     configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
+     configs += [ "//build/config/gcc:symbol_visibility_default" ]

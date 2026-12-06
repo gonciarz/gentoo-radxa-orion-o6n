@@ -25,9 +25,9 @@ What you need to run Gentoo on the Radxa Orion O6N with the CIX P1 chip: kernel 
 | ffmpeg 8.1 | H.264, HEVC, VP9, VP8, AV1, MPEG-2, MPEG-4, H.263, JPEG | H.264, HEVC, VP9, VP8, JPEG |
 | GStreamer 1.26 | the same | H.264, HEVC, VP9, VP8, JPEG |
 | Firefox 161 | H.264, HEVC, VP9, VP8, AV1 | — |
-| Chromium 158 (`ungoogled-chromium`) | H.264, HEVC, VP9, VP8, AV1 ([with six patches](docs/vpu-results.md#chromium)) | — |
+| Chromium 158 (`ungoogled-chromium`) | H.264, HEVC, VP9, VP8, AV1 ([with eight patches](docs/vpu-results.md#chromium)) | — |
 | VLC 3.0.24 | H.264, HEVC, VP9, VP8, AV1 | — |
-| Showtime 50.1 | H.264, HEVC, VP9, VP8, AV1 | — |
+| Showtime 50.1 | H.264, HEVC, VP9, VP8, AV1 ([with one patch](docs/vpu-setup.md#showtime) for GTK's Vulkan renderer) | — |
 
 Up to 8K, with 8 and 10 bits per colour (4:2:0). VP8 goes up to 4096x4096. The VPU can't encode AV1 or decode 12-bit, 4:2:2 or 4:4:4 video. All numbers and known problems: [docs/vpu-results.md](docs/vpu-results.md). How they were measured, also for other hardware: [docs/vpu-testing.md](docs/vpu-testing.md).
 
@@ -41,7 +41,7 @@ The folder names are Gentoo's categories, as Portage needs them; the first colum
 |---|---|---|
 | **VPU** | `media-video/cix-vpu-driver` | CIX's kernel driver (module `amvx`) with 8 patches |
 | **VPU** | `sys-firmware/cix-vpu-firmware` | the VPU's firmware, downloaded from CIX |
-| **VPU** | `patches/` | patches for Gentoo's own ffmpeg, GStreamer, VLC and Firefox packages, and six for `ungoogled-chromium`, all tested. Inside, the folders are named after the packages' categories again (`media-video/` for ffmpeg and VLC, `media-plugins/` for GStreamer, `www-client/` for the browsers) |
+| **VPU** | `patches/` | patches for Gentoo's own ffmpeg, GStreamer, VLC, Firefox and Showtime packages, and eight for `ungoogled-chromium`, all tested. Inside, the folders are named after the packages' categories again (`media-video/` for ffmpeg, VLC and Showtime, `media-plugins/` for GStreamer, `www-client/` for the browsers) |
 | **VPU** | `tests/` | the test suite `vpu-test` with its `vpu-test-*` scripts, and in `tests/tools/` the tools for single problems ([how to use them](docs/vpu-testing.md)) |
 | **NPU** | `sci-ml/`, `eclass/` | **experimental:** driver and libraries for the NPU (AI accelerator); they install and load, but no real model has been run yet |
 | **Kernel** | `kernel/` | one patch, options and initramfs settings for the kernel; CIX's own patches come from [cix-linux-main](https://github.com/cixtech/cix-linux-main) |
@@ -69,6 +69,7 @@ This overlay only packages and fixes other people's work. The credit belongs fir
 | VP8 up to 4096x4096 in the VPU driver | found, measured and reported with a fix by perlowja: [issue 5](https://github.com/cixtech/cix_opensource__vpu_driver/issues/5) |
 | `dqbuf` memory check in the VPU driver (part of the stride patch) | Cix Technology Group, from their kernel 6.6 line (commit 523663b on `cix_p1_k6.6_master`) |
 | Progressive pictures in VLC's GStreamer decoder (backported to 3.0 here) | Yann Lochet: [VLC commit 5d15332](https://code.videolan.org/videolan/vlc/-/commit/5d15332234a7d5eb58964827ec1531043edcf7c3) |
+| HEVC in Chromium's stateful V4L2 decoder (ported to 158 here) | qi hou (NXP): [Chromium CL 8181726](https://chromium-review.googlesource.com/c/chromium/src/+/8181726), not merged yet |
 | HEVC software decoding in Chromium (ported to 158 here) | Sta Zhu: [enable-chromium-hevc-hardware-decoding](https://github.com/StaZhu/enable-chromium-hevc-hardware-decoding) (MIT) |
 | NPU driver | Arm Technology (China) and Cix Technology Group: [cix_opensource__npu_driver](https://github.com/cixtech/cix_opensource__npu_driver); fixes and additions by Reonarudo: [sky1-zhouyi-v3-driver](https://github.com/Reonarudo/sky1-zhouyi-v3-driver) |
 | NPU libraries | Arm China's open [Compass_NPU_Driver](https://github.com/Arm-China/Compass_NPU_Driver); CIX's closed packages, published by Radxa: [cix-prebuilt](https://github.com/radxa-pkg/cix-prebuilt); the [tinygrad backend](https://github.com/Reonarudo/tinygrad/tree/zhouyi) by Reonarudo |

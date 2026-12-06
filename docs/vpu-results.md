@@ -1,6 +1,6 @@
 # Results
 
-Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1.0.2, ffmpeg 8.1.3, GStreamer 1.26.11, VLC 3.0.24, Showtime 50.1.1, Firefox 161.0, ungoogled-chromium 158.0.8127.107, all with the patches from this repository. Showtime ran with `GSK_RENDERER=ngl` ([why](vpu-setup.md#5-use-it)). The method: [vpu-testing.md](vpu-testing.md).
+Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1.0.2, ffmpeg 8.1.3, GStreamer 1.26.11, VLC 3.0.24, Showtime 50.1.1, Firefox 161.0, ungoogled-chromium 158.0.8127.107, all with the patches from this repository. Showtime ran with `GSK_RENDERER=ngl`, before its patch ([why](vpu-setup.md#showtime)). The method: [vpu-testing.md](vpu-testing.md).
 
 **Exact** means that every picture is identical, byte for byte, to the CPU decoder's. **dB** is PSNR; above about 40 dB, differences are hard to see.
 
@@ -44,12 +44,14 @@ The test picture is easy to compress, so the CPU is slower with real films. The 
 
 | Codec | Showtime | VLC | Firefox | Chromium |
 |---|---|---|---|---|
-| H.264, 4K | 0 | 27 | 46 | 69, all in the first 0.1 s |
+| H.264, 4K (see below) | 0 | 1 | 42 | 1 |
 | HEVC, 4K | 0 | 0 | 37 | 1 |
 | HEVC 10-bit, 4K | 0 | 224 | 49 | 1 |
 | VP9, 4K | 0 | 0 | 62 | 2 |
 | AV1, 4K | 0 | 0 | 64 | 1 |
 | all five, 2560x1440 | 0 | 0 | 51–70 | 0–2 |
+
+**H.264 in 4K:** this file was cut from the film without re-encoding. It starts at the keyframe 1.1 s earlier, and the file marks those first 66 pictures as hidden. ffmpeg and Firefox decode them and don't show them. VLC and Chromium on the VPU show them too late and count them as lost: 27 and 69, all at the start. Chromium in software hides them. The row shows the same film cut cleanly at a keyframe (1518 pictures), so it measures playback, not the file. The other films start with a keyframe.
 
 **CPU** while the film plays, in percent of one of the 12 cores: all processes of the player, from 5 s after its start to the end. The compositor (mutter, Xwayland) comes on top: 4–6%, for VLC 8–10% (17% with 10-bit HEVC in 4K).
 
@@ -68,18 +70,18 @@ H.264, HEVC, VP9 and AV1 cost the same: with the VPU the codec doesn't matter fo
 
 ## Chromium
 
-Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay), built with the V4L2 decoder and all six patches ([how](vpu-setup.md#chromium)). Its sandbox stays on. With `v4l2-decode-default` it uses the VPU without any start option: `chrome://gpu` says "Video Decode: Hardware accelerated".
+Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay), built with the V4L2 decoder and all eight patches ([how](vpu-setup.md#chromium)). Its sandbox stays on. With `v4l2-decode-default` it uses the VPU without any start option: `chrome://gpu` says "Video Decode: Hardware accelerated".
 
 | Video | Result |
 |---|---|
 | H.264, VP9, AV1 | on the VPU up to 8K |
 | VP8 | on the VPU up to 4K |
-| VP9 and AV1, 10-bit | on the VPU at 1080p and 4K, but shown with 8 bits: Chromium picks the 8-bit picture format |
+| VP9 and AV1, 10-bit | on the VPU up to 8K. In 10 bits with the patches `v4l2-p010` and `v4l2-single-plane-p010` (1080p, 4K, 8K); without them Chromium picks the 8-bit format the driver also offers, and the VPU rounds to 8 bits |
 | H.264, 10-bit | in software |
-| HEVC, 8 and 10-bit | on the VPU up to 8K, with the `v4l2-hevc` patch; lossless HEVC too. In software only with `hevc-software` ([¹](#decoding-1080p)); 10-bit on the VPU is shown with 8 bits, as with VP9 and AV1 (37–39 dB against software). Without the driver patch `poll-wakeup` about 1 in 6 starts showed no picture and no error: the driver's `poll()` missed the first pictures when Chromium started waiting before the picture buffers existed. With it, 36 of 36 starts played |
+| HEVC, 8 and 10-bit | on the VPU up to 8K, with the `v4l2-hevc` patch; lossless HEVC too. In software only with `hevc-software` ([¹](#decoding-1080p)); 10-bit on the VPU as with VP9 and AV1. Without the driver patch `poll-wakeup` about 1 in 6 starts showed no picture and no error: the driver's `poll()` missed the first pictures when Chromium started waiting before the picture buffers existed. With it, 36 of 36 starts played |
 | VP9, 12-bit | 1080p switches to software; 4K shows nothing |
 
-**Colours:** with the `v4l2-bt709` patch, video marked as BT.709 (most HD video) or BT.601 looks the same on the VPU and in software: 62–69 dB at 1080p and 4K, 49–53 dB at 480p, in H.264, VP8, VP9 and AV1. Without the patch Chromium converts BT.709 with the BT.601 matrix, a workaround for ChromeOS devices. Video without colour information: Chromium's own software decoders assume BT.601 for VP9 and AV1, its hardware path BT.709, so without a fix those two differ (25 dB), in Chromium itself, not on the VPU. The patch `untagged-colour-guess` makes all of Chromium guess by height, like other players (BT.709 from 720 lines up): untagged video then matches too, 74–77 dB at 1080p and 50–54 dB at 480p in all codecs.
+**Colours:** with the `v4l2-bt709` patch, video marked as BT.709 (most HD video) or BT.601 looks the same on the VPU and in software: 62–69 dB at 1080p and 4K, 49–53 dB at 480p, in H.264, VP8, VP9 and AV1. Without the patch Chromium converts BT.709 with the BT.601 matrix, a workaround for ChromeOS devices. Video without colour information: Chromium's own software decoders assume BT.601 for VP9 and AV1, its hardware path BT.709, so without a fix those two differ (25 dB), in Chromium itself, not on the VPU. 10-bit video differs in Chromium's software path, mostly in blue (about 31 dB against the VPU; against the same clip in 8 bits the VPU is 35–38 dB, software 31 dB, blue 27 dB); the VPU picture is the right one. The cause: Chromium converts software-decoded 10-bit video to RGB on the CPU with libyuv, and libyuv caps the factor by which Cb adds to blue at 128 instead of 135 for BT.709 (a limit its x86 code needs, Arm code doesn't). Measured against the clip itself, blue is Y + 1.751 Cb instead of Y + 1.856 Cb; red and green are right. The patch `libyuv-arm64-exact-blue` removes the cap on arm64, as Chromium's Android build already does; not yet tested in a build. The patch `untagged-colour-guess` makes all of Chromium guess by height, like other players (BT.709 from 720 lines up): untagged video then matches too, 74–77 dB at 1080p and 50–54 dB at 480p in all codecs.
 
 **Dropped pictures:** 0–15 of 180 at 30 pictures per second, with the VPU and in software; 0–2 of 360 at 60.
 
