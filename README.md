@@ -25,7 +25,7 @@ What you need to run Gentoo on the Radxa Orion O6N with the CIX P1 chip: kernel 
 | ffmpeg 8.1 | H.264, HEVC, VP9, VP8, AV1, MPEG-2, MPEG-4, H.263, JPEG | H.264, HEVC, VP9, VP8, JPEG |
 | GStreamer 1.26 | the same | H.264, HEVC, VP9, VP8, JPEG |
 | Firefox 161 | H.264, HEVC, VP9, VP8, AV1 | — |
-| Chromium 158 (`ungoogled-chromium`) | H.264, VP9, VP8, AV1; [no HEVC, colours of HD video slightly off](docs/vpu-results.md#chromium) | — |
+| Chromium 158 (`ungoogled-chromium`) | H.264, HEVC, VP9, VP8, AV1 ([with six patches](docs/vpu-results.md#chromium)) | — |
 | VLC 3.0.24 | H.264, HEVC, VP9, VP8, AV1 | — |
 | Showtime 50.1 | H.264, HEVC, VP9, VP8, AV1 | — |
 
@@ -41,7 +41,7 @@ The folder names are Gentoo's categories, as Portage needs them; the first colum
 |---|---|---|
 | **VPU** | `media-video/cix-vpu-driver` | CIX's kernel driver (module `amvx`) with 8 patches |
 | **VPU** | `sys-firmware/cix-vpu-firmware` | the VPU's firmware, downloaded from CIX |
-| **VPU** | `patches/` | patches for Gentoo's own ffmpeg, GStreamer, VLC and Firefox packages, and six for `ungoogled-chromium`: `linux-sandbox`, `hevc` and `bt709` are tested; `v4l2-decode-default`, `untagged-colour-guess` and `hevc-software` are **not built yet**. Inside, the folders are named after the packages' categories again (`media-video/` for ffmpeg and VLC, `media-plugins/` for GStreamer, `www-client/` for the browsers) |
+| **VPU** | `patches/` | patches for Gentoo's own ffmpeg, GStreamer, VLC and Firefox packages, and six for `ungoogled-chromium`, all tested. Inside, the folders are named after the packages' categories again (`media-video/` for ffmpeg and VLC, `media-plugins/` for GStreamer, `www-client/` for the browsers) |
 | **VPU** | `tests/` | the test suite `vpu-test` with its `vpu-test-*` scripts, and in `tests/tools/` the tools for single problems ([how to use them](docs/vpu-testing.md)) |
 | **NPU** | `sci-ml/`, `eclass/` | **experimental:** driver and libraries for the NPU (AI accelerator); they install and load, but no real model has been run yet |
 | **Kernel** | `kernel/` | one patch, options and initramfs settings for the kernel; CIX's own patches come from [cix-linux-main](https://github.com/cixtech/cix-linux-main) |

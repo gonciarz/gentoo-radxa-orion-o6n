@@ -117,7 +117,7 @@ emerge --ask =www-client/firefox-161.0
 
 ### Chromium
 
-Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 6 patches for version 158: `linux-sandbox`, `hevc` and `bt709` are tested; `v4l2-decode-default`, `untagged-colour-guess` and `hevc-software` **haven't been built yet**. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
+Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 6 patches for version 158, all tested: `linux-sandbox`, `hevc`, `bt709`, `v4l2-decode-default`, `untagged-colour-guess` and `hevc-software`. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself, so leave it out if you don't want it. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
 
 ```bash
 eselect repository add pf4public git https://github.com/PF4Public/gentoo-overlay.git
@@ -155,12 +155,11 @@ EOF
 echo 'www-client/ungoogled-chromium chromium-v4l2.conf' > /etc/portage/package.env/chromium
 
 cp -r /var/db/repos/o6n/patches/www-client/ungoogled-chromium /etc/portage/patches/www-client/
-# only the tested patches:
-rm /etc/portage/patches/www-client/ungoogled-chromium/*-{untagged-colour-guess,hevc-software}.patch
+# without the software HEVC decoder: rm /etc/portage/patches/www-client/ungoogled-chromium/*-hevc-software.patch
 FEATURES="keepwork" emerge --ask =www-client/ungoogled-chromium-158.0.8127.107_p1
 ```
 
-**If the build is interrupted,** run the same command again: with `keepwork` Portage says `WORKDIR is up-to-date, keeping...` and goes on where it stopped, even after a reboot. Without it, it starts again from zero. But `keepwork` doesn't apply patches again: after changing a patch, delete `/var/tmp/portage/www-client/ungoogled-chromium-*` (or wherever `PORTAGE_TMPDIR` points) and build from the start.
+**If the build is interrupted,** run the same command again: with `keepwork` Portage says `WORKDIR is up-to-date, keeping...` and goes on where it stopped, even after a reboot. Without it, it starts again from zero. But `keepwork` doesn't apply patches again, and it keeps the folder after the installation: after changing a patch, delete the whole `/var/tmp/notmpfs/portage/www-client/ungoogled-chromium-*` folder and build from the start. Delete all of it, not only some files: without the setup stamp's environment the build stops with `ver_test '' -ge 1.95.0`.
 
 ## 5. Use it
 
@@ -172,7 +171,7 @@ ffmpeg -c:v hevc_v4l2m2m -i in.mkv -c:v h264_v4l2m2m -b:v 6M out.mp4
 
 **Firefox, VLC and Showtime** choose the VPU by themselves. `vlc --avcodec-hw=none` switches it off.
 
-**Chromium** needs an option, or `chrome://gpu` says "Video Decode: Software only" ([what works](vpu-results.md#chromium)). Chromium turns the hardware decoder on by default only when VA-API is built in; the patch `v4l2-decode-default` does the same for V4L2, so the option isn't needed with it:
+**Chromium** with the patch `v4l2-decode-default` uses the VPU by itself; `chrome://gpu` says "Video Decode: Hardware accelerated" ([what works](vpu-results.md#chromium)). Without the patch it says "Software only", because Chromium turns the hardware decoder on by default only when VA-API is built in; then start it with an option:
 
 ```bash
 ungoogled-chromium-beta --enable-features=AcceleratedVideoDecoder      # the name depends on the installed channel

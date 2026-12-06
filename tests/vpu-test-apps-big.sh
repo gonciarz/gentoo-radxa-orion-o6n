@@ -18,6 +18,7 @@ export SIZES="${SIZES:-2560x1440 3840x2160 7680x4320}" CODECS="${CODECS:-h264 he
 # with its VP9 in software (CRHW=0), as Chromium has no software HEVC decoder:
 #   SIZES=1920x1080 CODECS="hevc-ll vp9-ll" APPS=chromium bash tests/vpu-test-apps-big.sh, then the same with CRHW=0
 # FFHW=0, CRHW=0, VLCHW=0, GSTHW=0: Firefox, Chromium, VLC or Showtime with software decoding, as a control
+# CRHW=auto: Chromium without any decoder option, as a user starts it (CRGPU=1 saves what chrome://gpu says)
 # Chromium also reports the CPU time of all its processes while a clip plays (100% = one core of 12).
 # With clips of 15 s or more (SECS, or the film scenes from vpu-test-film-prep.sh), every player reports its CPU
 # from 5 s after its start to the end of the clip: all its processes, and the compositor (mutter, Xwayland) apart.
@@ -127,13 +128,15 @@ EOP
 cat > $W/chromium.py <<'EOP'
 import base64, json, os, shlex, shutil, signal, socket, struct, subprocess, sys, time, urllib.request
 W, f, secs, port = os.environ["W"], sys.argv[1], int(os.environ["SECS"]), 18473
-hw = os.environ["CRHW"] != "0"
+mode = os.environ["CRHW"]
+hw = mode != "0"
 prof, log = f"{W}/home/prof-cr", f"{W}/logs-big/cr-{f}"
 shutil.rmtree(prof, ignore_errors=True)
 cmd = [os.environ["CHROMIUM"], f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check", "--password-store=basic",
        "--disable-background-networking", "--ozone-platform=wayland", "--autoplay-policy=no-user-gesture-required", "--window-size=1600,1000",
        f"--remote-debugging-port={port}", "--enable-logging=stderr", "--vmodule=*v4l2*=2,*video_decoder_pipeline*=2,*gpu_video*=2"]
-cmd += ["--enable-features=AcceleratedVideoDecoder"] if hw else ["--disable-accelerated-video-decode"]
+# CRHW=1: hardware decoding switched on, 0: switched off, auto: no option (Chromium's own default)
+cmd += {"0": ["--disable-accelerated-video-decode"], "auto": []}.get(mode, ["--enable-features=AcceleratedVideoDecoder"])
 cmd += shlex.split(os.environ["CRFLAGS"]) + ["about:blank"]
 p = subprocess.Popen(cmd, stdout=open(log + ".err", "w"), stderr=subprocess.STDOUT, start_new_session=True)
 props, events, nr = {}, [], 0

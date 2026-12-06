@@ -9,7 +9,7 @@ Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1
 | Codec | ffmpeg | GStreamer | VLC | Showtime | Firefox | Chromium |
 |---|---|---|---|---|---|---|
 | H.264 | exact | exact | exact | 300 of 300 shown | 300 of 300 | 180 of 180 decoded, same as software (62 dB) |
-| HEVC | exact | exact | exact | 300 of 300 shown | 300 of 300 | 180 of 180 decoded; software: – ¹ |
+| HEVC | exact | exact | exact | 300 of 300 shown | 300 of 300 | 180 of 180 decoded, same as software (74 dB) ¹ |
 | VP9 | exact | exact | exact | 300 of 300 shown | 300 of 300 | 180 of 180 decoded, same as software (62 dB) |
 | VP8 | exact | exact | exact | 300 of 300 shown | 300 of 300 | 180 of 180 decoded, same as software (62 dB) |
 | AV1 | exact | exact | exact | 300 of 300 shown | 300 of 300 | 180 of 180 decoded, same as software (64 dB) |
@@ -18,7 +18,7 @@ Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1
 | H.263 | 68.3 dB | 68.3 dB | — | — | — | — |
 | JPEG | 75.3 dB | 75.3 dB | — | — | — | — |
 
-¹ Chromium has no software HEVC decoder: its FFmpeg is built with H.264 as the only video decoder, and it plays HEVC only through a hardware decoder (`GetAllowedVideoDecoders()` in `media/ffmpeg/ffmpeg_common.cc`). It never shipped one; Google gives no reason. Instead, the same pixels were played as lossless HEVC on the VPU and lossless VP9 in software: same picture, 62 dB at 1080p and 4K.
+¹ Chromium itself has no software HEVC decoder: its FFmpeg is built with H.264 as the only video decoder, and it plays HEVC only through a hardware decoder (`GetAllowedVideoDecoders()` in `media/ffmpeg/ffmpeg_common.cc`). It never shipped one; Google gives no reason. The patch `hevc-software` adds it, for own builds; the comparison was made with it. Without it, lossless HEVC on the VPU against the same pixels as lossless VP9 in software gives the same picture too: 62 dB at 1080p and 4K.
 
 MPEG-2, MPEG-4, H.263 and JPEG allow small rounding differences between decoders. In Showtime and Firefox, the number of pictures and the decoder were checked, not the pictures themselves. In Chromium all pictures were counted and the last picture on the screen was compared with Chromium's own software decoder, using clips that carry colour tags ([why](vpu-testing.md#colours-which-matrix-a-player-uses)); more in [Chromium](#chromium).
 
@@ -53,14 +53,14 @@ The test picture is easy to compress, so the CPU is slower with real films. The 
 
 **CPU** while the film plays, in percent of one of the 12 cores: all processes of the player, from 5 s after its start to the end. The compositor (mutter, Xwayland) comes on top: 4–6%, for VLC 8–10% (17% with 10-bit HEVC in 4K).
 
-| Player | VPU, 2560x1440 | VPU, 4K | software, 4K | software, H.264 2560x1440 |
+| Player | VPU, 2560x1440 | VPU, 4K | software, 4K | software, 2560x1440 |
 |---|---|---|---|---|
 | Showtime | 22–26% | 25–30% | 368% (VP9); H.264, HEVC: 593–802% and only 2–56 pictures shown; AV1: no decoder | 453%, 337 pictures too late |
-| Chromium | 36–37% | 32–35% | 249–357%; HEVC: no software decoder | 176% |
+| Chromium | 35–39% | 34–36% | 249–353%; HEVC 306%, HEVC 10-bit 589% | 165–255%; HEVC 10-bit 313% |
 | VLC | 34–37%; HEVC 10-bit 64% | 69–72%; HEVC 10-bit 121% | 241–314%; HEVC 10-bit 518% | 166% |
 | Firefox | 74–76% | 66–69% | 304–382%; HEVC 10-bit 603% | 239% |
 
-Software at 2560x1440 in the other codecs isn't measured yet.
+For Showtime, VLC and Firefox, software at 2560x1440 is measured only with H.264 so far. Chromium's software HEVC comes from the patch `hevc-software`.
 
 H.264, HEVC, VP9 and AV1 cost the same: with the VPU the codec doesn't matter for the CPU. The decoding itself costs almost nothing (ffmpeg, [above](#decoding-4k-and-8k)); the rest is the player handing the pictures to the screen.
 
@@ -68,7 +68,7 @@ H.264, HEVC, VP9 and AV1 cost the same: with the VPU the codec doesn't matter fo
 
 ## Chromium
 
-Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay), built with the V4L2 decoder and the patches `v4l2-linux-sandbox`, `v4l2-hevc` and `v4l2-bt709` ([how](vpu-setup.md#chromium)). Its sandbox stays on.
+Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay), built with the V4L2 decoder and all six patches ([how](vpu-setup.md#chromium)). Its sandbox stays on. With `v4l2-decode-default` it uses the VPU without any start option: `chrome://gpu` says "Video Decode: Hardware accelerated".
 
 | Video | Result |
 |---|---|
@@ -76,10 +76,10 @@ Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com
 | VP8 | on the VPU up to 4K |
 | VP9 and AV1, 10-bit | on the VPU at 1080p and 4K, but shown with 8 bits: Chromium picks the 8-bit picture format |
 | H.264, 10-bit | in software |
-| HEVC, 8 and 10-bit | on the VPU up to 8K, with the `v4l2-hevc` patch; lossless HEVC too. Chromium has no software decoder for it ([¹](#decoding-1080p)). Without the driver patch `poll-wakeup` about 1 in 6 starts showed no picture and no error: the driver's `poll()` missed the first pictures when Chromium started waiting before the picture buffers existed. With it, 36 of 36 starts played |
+| HEVC, 8 and 10-bit | on the VPU up to 8K, with the `v4l2-hevc` patch; lossless HEVC too. In software only with `hevc-software` ([¹](#decoding-1080p)); 10-bit on the VPU is shown with 8 bits, as with VP9 and AV1 (37–39 dB against software). Without the driver patch `poll-wakeup` about 1 in 6 starts showed no picture and no error: the driver's `poll()` missed the first pictures when Chromium started waiting before the picture buffers existed. With it, 36 of 36 starts played |
 | VP9, 12-bit | 1080p switches to software; 4K shows nothing |
 
-**Colours:** with the `v4l2-bt709` patch, video marked as BT.709 (most HD video) or BT.601 looks the same on the VPU and in software: 62–69 dB at 1080p and 4K, 49–53 dB at 480p, in H.264, VP8, VP9 and AV1. Without the patch Chromium converts BT.709 with the BT.601 matrix, a workaround for ChromeOS devices. Video without colour information is a special case: Chromium's own software decoders assume BT.601 for VP9 and AV1, its hardware path BT.709, so those two differ (25 dB), in Chromium itself, not on the VPU. Other players assume BT.709 for HD.
+**Colours:** with the `v4l2-bt709` patch, video marked as BT.709 (most HD video) or BT.601 looks the same on the VPU and in software: 62–69 dB at 1080p and 4K, 49–53 dB at 480p, in H.264, VP8, VP9 and AV1. Without the patch Chromium converts BT.709 with the BT.601 matrix, a workaround for ChromeOS devices. Video without colour information: Chromium's own software decoders assume BT.601 for VP9 and AV1, its hardware path BT.709, so without a fix those two differ (25 dB), in Chromium itself, not on the VPU. The patch `untagged-colour-guess` makes all of Chromium guess by height, like other players (BT.709 from 720 lines up): untagged video then matches too, 74–77 dB at 1080p and 50–54 dB at 480p in all codecs.
 
 **Dropped pictures:** 0–15 of 180 at 30 pictures per second, with the VPU and in software; 0–2 of 360 at 60.
 
