@@ -1,0 +1,43 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] media: on Linux, let the GPU convert software 10-bit video
+
+On Linux, software-decoded frames go through the renderer's
+MappableSharedImageVideoFramePool. For frames above 8 bits,
+VideoFrameOutputFormat() can't return P010 (SupportsP010TextureSampling()
+is false outside ChromeOS, Fuchsia and Apple), so it returns XR30/XB30 and
+the pool converts every frame to RGB on the CPU with
+libyuv::I010ToAR30Matrix (trace: CopyRowsToRGB10Buffer). The compositor's
+own path for software frames, VideoResourceUpdater::CreateForSoftwareFrame,
+would upload the YUV planes as half float (k16F) and let the GPU convert
+them, as it does for 8-bit frames, but it never sees these frames.
+
+With --disable-gpu-memory-buffer-video-frames (the same effect for 10-bit)
+on a Radxa Orion O6N (Mali-G720, Panfrost, ANGLE on GLES): 4K HEVC, VP9 and
+AV1 10-bit in software take 18-37% of a core less (207/269/219% instead of
+244/287/239%), and the screen picture matches the hardware decoder's
+(P010, converted on the GPU) at 60-62 dB instead of 35 dB. 8-bit frames
+are unchanged.
+
+When the compositor supports k16F, return UNDEFINED for high bit depth
+frames, so the pool passes them through, as it already does for HDR.
+---
+--- a/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc
++++ b/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc
+@@ -287,6 +287,17 @@
+       return OutputFormat::P010;
+     }
+ 
++#if BUILDFLAG(IS_LINUX)
++    // If the compositor can upload the planes as half float (k16F), pass the
++    // frame through: VideoResourceUpdater then uploads the YUV planes and the
++    // GPU converts them to RGB, as for 8-bit frames. XR30/XB30 below would
++    // convert every frame to RGB on the CPU with libyuv, which costs more CPU
++    // and gives other colours than the GPU path.
++    if (shared_image_capabilities.is_r16f_supported) {
++      return OutputFormat::UNDEFINED;
++    }
++#endif  // BUILDFLAG(IS_LINUX)
++
+ #if !BUILDFLAG(IS_MAC)
+     // If high bit depth rendering is enabled, bail here, otherwise try and use
+     // XR30 storage, and if not and we support RG textures, use those, albeit at

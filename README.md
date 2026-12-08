@@ -27,7 +27,7 @@ What you need to run Gentoo on the Radxa Orion O6N with the CIX P1 chip: kernel 
 | Firefox 161 | H.264, HEVC, VP9, VP8, AV1 | — |
 | Chromium 158 (`ungoogled-chromium`) | H.264, HEVC, VP9, VP8, AV1 ([with eight patches](docs/vpu-results.md#chromium)) | — |
 | VLC 3.0.24 | H.264, HEVC, VP9, VP8, AV1 | — |
-| Showtime 50.1 | H.264, HEVC, VP9, VP8, AV1 ([with one patch](docs/vpu-setup.md#showtime) for GTK's Vulkan renderer) | — |
+| Showtime 50.1 | H.264, HEVC, VP9, VP8, AV1 ([with GTK's OpenGL renderer](docs/vpu-setup.md#showtime)) | — |
 
 Up to 8K, with 8 and 10 bits per colour (4:2:0). VP8 goes up to 4096x4096. The VPU can't encode AV1 or decode 12-bit, 4:2:2 or 4:4:4 video. All numbers and known problems: [docs/vpu-results.md](docs/vpu-results.md). How they were measured, also for other hardware: [docs/vpu-testing.md](docs/vpu-testing.md).
 
@@ -41,7 +41,7 @@ The folder names are Gentoo's categories, as Portage needs them; the first colum
 |---|---|---|
 | **VPU** | `media-video/cix-vpu-driver` | CIX's kernel driver (module `amvx`) with 8 patches |
 | **VPU** | `sys-firmware/cix-vpu-firmware` | the VPU's firmware, downloaded from CIX |
-| **VPU** | `patches/` | patches for Gentoo's own ffmpeg, GStreamer, VLC, Firefox and Showtime packages, and eight for `ungoogled-chromium`, all tested. Inside, the folders are named after the packages' categories again (`media-video/` for ffmpeg, VLC and Showtime, `media-plugins/` for GStreamer, `www-client/` for the browsers) |
+| **VPU** | `patches/` | patches for Gentoo's own ffmpeg, GStreamer, VLC and Firefox packages, and eight for `ungoogled-chromium`, all tested. Inside, the folders are named after the packages' categories again (`media-video/` for ffmpeg, VLC and Showtime, `media-plugins/` for GStreamer, `www-client/` for the browsers) |
 | **VPU** | `tests/` | the test suite `vpu-test` with its `vpu-test-*` scripts, and in `tests/tools/` the tools for single problems ([how to use them](docs/vpu-testing.md)) |
 | **NPU** | `sci-ml/`, `eclass/` | **experimental:** driver and libraries for the NPU (AI accelerator); they install and load, but no real model has been run yet |
 | **Kernel** | `kernel/` | one patch, options and initramfs settings for the kernel; CIX's own patches come from [cix-linux-main](https://github.com/cixtech/cix-linux-main) |

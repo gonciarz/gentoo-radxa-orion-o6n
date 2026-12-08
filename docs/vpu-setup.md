@@ -92,13 +92,17 @@ gst-inspect-1.0 v4l2av1dec | head -3
 
 ### Showtime
 
-1 patch for Showtime 50.1.1. Showtime sends the pictures through OpenGL (`glsinkbin`); GTK's Vulkan renderer then has to export them from OpenGL again, which Mesa's Mali OpenGL driver can't: since Mesa 26.3 it prints `drmPrimeHandleToFD() failed` for every picture, and GTK copies them instead. With the patch, Showtime hands the VPU's pictures to GTK directly.
+No patch, but start Showtime with GTK's OpenGL renderer. GTK 4 draws with Vulkan by default, and then Showtime with the VPU needs 78% of a core for a 2560x1440 film instead of 23%, and Mesa prints `drmPrimeHandleToFD() failed` for every picture: Showtime sends the pictures through OpenGL (`glsinkbin`), and GTK's Vulkan renderer has to export them from OpenGL again, which Mesa's Mali OpenGL driver can't. Leaving `glsinkbin` out stops the errors but costs even more (115%): GTK then doesn't take the VPU's pictures without a copy.
+
+As the normal user, only for Showtime (other GTK 4 programs keep Vulkan):
 
 ```bash
-mkdir -p /etc/portage/patches/media-video
-cp -r /var/db/repos/o6n/patches/media-video/showtime /etc/portage/patches/media-video/
-emerge --ask --oneshot media-video/showtime
+mkdir -p ~/.local/share/applications ~/.local/share/dbus-1/services
+sed 's|^Exec=showtime|Exec=env GSK_RENDERER=ngl showtime|' /usr/share/applications/org.gnome.Showtime.desktop > ~/.local/share/applications/org.gnome.Showtime.desktop
+sed 's|^Exec=/usr/bin/showtime|Exec=/usr/bin/env GSK_RENDERER=ngl /usr/bin/showtime|' /usr/share/dbus-1/services/org.gnome.Showtime.service > ~/.local/share/dbus-1/services/org.gnome.Showtime.service
 ```
+
+Log out and in. After a Showtime update, run the two `sed` lines again. From a terminal: `GSK_RENDERER=ngl showtime file`.
 
 ### VLC
 
@@ -127,7 +131,7 @@ emerge --ask =www-client/firefox-161.0
 
 ### Chromium
 
-Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 9 patches for version 158. Tested: `linux-sandbox`, `hevc`, `bt709`, `v4l2-decode-default`, `untagged-colour-guess`, `v4l2-p010`, `v4l2-single-plane-p010` and `hevc-software`. Not yet built: `libyuv-arm64-exact-blue`, the fix for the too-weak blue of software-decoded 10-bit video ([results](vpu-results.md#chromium)); leave it out if you want only tested patches. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself, so leave it out if you don't want it. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
+Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 10 patches for version 158. Tested: `linux-sandbox`, `hevc`, `bt709`, `v4l2-decode-default`, `untagged-colour-guess`, `v4l2-p010`, `v4l2-single-plane-p010`, `hevc-software` and `libyuv-arm64-exact-blue` (the right blue for software-decoded 10-bit video, [results](vpu-results.md#chromium)). `high-bit-depth-gpu-upload` lets the GPU convert software-decoded 10-bit video instead of the CPU (built and measured); without the patch, the start option `--disable-gpu-memory-buffer-video-frames` (in `CHROMIUM_FLAGS`, `/etc/chromium/default`) does the same for 10-bit video. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself, so leave it out if you don't want it. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
 
 ```bash
 eselect repository add pf4public git https://github.com/PF4Public/gentoo-overlay.git
@@ -195,6 +199,6 @@ gst-launch-1.0 videotestsrc num-buffers=300 ! video/x-raw,format=NV12,width=1920
   'video/x-h264,level=(string)4.2' ! h264parse ! mp4mux ! filesink location=out.mp4
 ```
 
-**Showtime without its patch** ([Showtime](#showtime)) prints `drmPrimeHandleToFD() failed` for every picture with Mesa 26.3 and GTK's Vulkan renderer. The video still plays. `GSK_RENDERER=ngl showtime file` avoids it too.
+**Showtime prints `drmPrimeHandleToFD() failed`** for every picture, and needs about three times the CPU: it runs with GTK's Vulkan renderer. Start it with OpenGL ([Showtime](#showtime)).
 
 To check the pictures, the speed and the players: [vpu-testing.md](vpu-testing.md#do-it).

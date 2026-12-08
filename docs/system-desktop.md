@@ -56,6 +56,18 @@ eselect repository enable guru && emaint sync -r guru
 emerge --ask --verbose media-video/showtime media-plugins/gst-plugin-gtk4
 ```
 
+**AV1 in software for GStreamer (optional).** GStreamer's ffmpeg elements (`avdec_*`) leave AV1 out, so without the VPU Showtime can't play AV1 at all. `gst-plugins-rs` from GURU adds `dav1ddec`, the dav1d decoder, among other plugins. It is a large Rust build.
+
+```bash
+cd /etc/portage
+cat > package.accept_keywords/gst-plugins-rs <<'EOF'
+media-plugins/gst-plugins-rs **   # from GURU, only marked ~amd64; dav1d AV1 decoder for GStreamer
+media-libs/vvdec **               # needed by gst-plugins-rs
+EOF
+emerge --ask --verbose media-plugins/gst-plugins-rs
+gst-inspect-1.0 dav1ddec | grep Rank      # primary (256): below v4l2av1dec (257), so AV1 still uses the VPU
+```
+
 ## 3. VLC and Firefox (optional)
 
 Both with patches for the VPU: first the [VLC](vpu-setup.md#vlc) and [Firefox](vpu-setup.md#firefox) steps of vpu-setup.md (Firefox 161 needs the keywords there), then:

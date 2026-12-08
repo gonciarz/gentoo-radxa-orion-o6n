@@ -1,0 +1,31 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] opengl: don't use PBOs on Mesa's Panfrost driver
+
+On Mesa's Panfrost driver (Arm Mali GPUs, here a Mali-G720 on the CIX P1),
+uploading pictures through pixel buffer objects is much slower than a plain
+glTexSubImage2D from system memory: the copy into the PBO keeps one thread
+busy. With a 4K 60 fps HEVC 10-bit film (P010, 25 MB per picture) VLC used
+122% of a core and dropped 221 of 1800 pictures; without PBOs 37% and 1
+picture. 8-bit 4K60 still played, at 71% of a core.
+
+Turn direct rendering (and with it the PBO path) off for renderers whose
+name ends in "(Panfrost)", as is already done for one Intel GPU.
+---
+--- a/modules/video_output/opengl/converter_sw.c
++++ b/modules/video_output/opengl/converter_sw.c
+@@ -376,6 +376,15 @@
+             msg_Warn(tc->gl, "Disabling direct rendering because of buggy GPU/Driver");
+             allow_dr = false;
+         }
++        else if (strstr(glrenderer, "(Panfrost)") != NULL)
++        {
++            /* Mesa's Panfrost (Arm Mali): the copy into the PBO is far slower
++             * than a plain glTexSubImage2D from system memory. A 4K 10-bit
++             * picture costs about a whole CPU core at 60 fps, and pictures
++             * are dropped; without PBOs a third of that. */
++            msg_Dbg(tc->gl, "Not using PBOs on Panfrost: plain uploads are faster");
++            allow_dr = false;
++        }
+     }
+ 
+     if (allow_dr && priv->has_unpack_subimage)
