@@ -108,9 +108,18 @@ Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com
 | HEVC, 8 and 10-bit | on the VPU up to 8K, with the `v4l2-hevc` patch; lossless HEVC too. In software only with `hevc-software` ([¹](#decoding-1080p)); 10-bit on the VPU as with VP9 and AV1. Without the driver patch `poll-wakeup` about 1 in 6 starts showed no picture and no error: the driver's `poll()` missed the first pictures when Chromium started waiting before the picture buffers existed. With it, 36 of 36 starts played |
 | VP9, 12-bit | 1080p switches to software; 4K shows nothing |
 
-**Colours:** with the `v4l2-bt709` patch, video marked as BT.709 (most HD video) or BT.601 looks the same on the VPU and in software: 62–69 dB at 1080p and 4K, 49–53 dB at 480p, in H.264, VP8, VP9 and AV1. Without the patch Chromium converts BT.709 with the BT.601 matrix, a workaround for ChromeOS devices. Video without colour information: Chromium's own software decoders assume BT.601 for VP9 and AV1, its hardware path BT.709, so without a fix those two differ (25 dB), in Chromium itself, not on the VPU. 10-bit video in Chromium's software path had too little blue. Chromium converts software-decoded 10-bit video to RGB on the CPU with libyuv, and libyuv by default caps the factor by which Cb adds to blue at 128 instead of 135 for BT.709. Its SIMD code works with the exact factors on Arm and x86; Chromium's Android build uses them, the Linux build doesn't. Measured against the clip itself, blue was Y + 1.751 Cb instead of Y + 1.856 Cb; red and green were right. With the patch `libyuv-arm64-exact-blue` blue is Y + 1.845 Cb, as on the VPU (Y + 1.849 Cb): the software picture matches the VPU picture at 51–52 dB (before about 31 dB), and on screen blue is as close as red and green (38 dB, before 27.5 dB). The screen picture still differs because on Linux Chromium converts software 10-bit frames to RGB on the CPU (to 10-bit RGB, with libyuv) before they reach the compositor, which would let the GPU do it. With the patch `high-bit-depth-gpu-upload` the GPU converts them: the screen picture matches the VPU at 60–62 dB, and 4K HEVC, VP9 and AV1 10-bit in software need 18–37% of one core less (HEVC 208% instead of 244%), measured with the patch built in; the start option `--disable-gpu-memory-buffer-video-frames` does the same for an unpatched Chromium. 8-bit video is not affected. The patch `untagged-colour-guess` makes all of Chromium guess by height, like other players (BT.709 from 720 lines up): untagged video then matches too, 74–77 dB at 1080p and 50–54 dB at 480p in all codecs.
+**Colours:** with the `v4l2-bt709` patch, video marked as BT.709 (most HD video) or BT.601 looks the same on the VPU and in software: 62–69 dB at 1080p and 4K, 49–53 dB at 480p, in H.264, VP8, VP9 and AV1. Without the patch Chromium converts BT.709 with the BT.601 matrix, a workaround for ChromeOS devices. Video without colour information: Chromium's own software decoders assume BT.601 for VP9 and AV1, its hardware path BT.709, so without a fix those two differ (25 dB), in Chromium itself, not on the VPU. 10-bit video in Chromium's software path had too little blue. Chromium converts software-decoded 10-bit video to RGB on the CPU with libyuv, and libyuv by default caps the factor by which Cb adds to blue at 128 instead of 135 for BT.709. Its SIMD code works with the exact factors on Arm and x86; Chromium's Android build uses them, the Linux build doesn't. Measured against the clip itself, blue was Y + 1.751 Cb instead of Y + 1.856 Cb; red and green were right. With the patch `libyuv-arm64-exact-blue` blue is Y + 1.845 Cb, as on the VPU (Y + 1.849 Cb): the software picture matches the VPU picture at 51–52 dB (before about 31 dB), and on screen blue is as close as red and green (38 dB, before 27.5 dB). The screen picture still differs because on Linux Chromium converts software 10-bit frames to RGB on the CPU (to 10-bit RGB, with libyuv) before they reach the compositor, which would let the GPU do it. With the patch `high-bit-depth-gpu-upload` the GPU converts them: the screen picture matches the VPU, and 10-bit in software needs less CPU ([table](#software-10-bit-with-and-without-high-bit-depth-gpu-upload)); the start option `--disable-gpu-memory-buffer-video-frames` does the same for an unpatched Chromium. 8-bit video is not affected. The patch `untagged-colour-guess` makes all of Chromium guess by height, like other players (BT.709 from 720 lines up): untagged video then matches too, 74–77 dB at 1080p and 50–54 dB at 480p in all codecs.
 
-**Dropped pictures:** 0–15 of 180 at 30 pictures per second, with the VPU and in software; 0–2 of 360 at 60.
+**Dropped pictures:** in the headless test, 0–15 of 180 at 30 pictures per second, with the VPU and in software; 0–2 of 360 at 60. Longer 4K clips (30 s) show where they come from:
+
+| 4K, 30 s | VPU | software |
+|---|---|---|
+| H.264, 30 fps (900 pictures) | 52, two every 1.1–1.4 s | 28 |
+| HEVC 10-bit, 30 fps (900) | 52, two every 0.7–1.4 s | 31 |
+| H.264, 60 fps (1800) | 1, in the first 0.1 s | 3, at the start |
+| HEVC 10-bit, 60 fps (1800) | 3, in the first 0.1 s | 22, scattered, at 367% CPU |
+
+At 30 fps the losses keep a steady beat and grow with the length of the clip; at 60 fps, where every picture meets a refresh of the virtual 60 Hz screen, they are gone. So they come from the test's virtual screen, not from decoding. The one real limit is 4K60 HEVC 10-bit in software. On a real 60 Hz screen Chromium dropped 2 of 3500 pictures on YouTube; 30 fps on a real screen is not counted yet.
 
 **CPU:** all Chromium processes together, in percent of one of the 12 cores, while a clip plays:
 
@@ -123,6 +132,22 @@ Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com
 | software, AV1 | 77% | 176% |
 
 With the VPU the load doesn't grow with the size; about a third of a core is Chromium's GPU process, which hands the pictures to the screen.
+
+### Software 10-bit, with and without `high-bit-depth-gpu-upload`
+
+Chromium decodes 10-bit video in software only when the VPU can't take it (12-bit, several videos at once, hardware decoding off), or on machines without a hardware decoder. With the VPU patches, HEVC, VP9 and AV1 10-bit normally play on the VPU, so on this board the patch is a safety net; for Linux in general it is the main path for AV1 and VP9 10-bit.
+
+4K, 30 fps, 6 s, software decoding. "Screen" compares a screenshot of the last picture with the same picture from the VPU; CPU is all Chromium processes in percent of one core.
+
+| 4K, software | screen, without | **with** | CPU, without | **with** |
+|---|---|---|---|---|
+| HEVC 10-bit | 35.2 dB | **61.1 dB** | 244% | **208%** |
+| VP9 10-bit | 34.9 dB | **62.4 dB** | 287% | **268%** |
+| AV1 10-bit | 34.6 dB | **59.7 dB** | 239% | **218%** |
+| H.264 8-bit | 62 dB | 62.2 dB | 117% | 114% |
+| VP9 8-bit | 62 dB | 62.1 dB | 207% | 204% |
+
+With the patch, 30 s clips at 30 and 60 fps give the same: 60.7–62.5 dB on screen.
 
 ## Encoding, 1080p
 
