@@ -1,0 +1,31 @@
+showtime: default to GTK's OpenGL renderer
+
+Showtime wraps gtk4paintablesink in glsinkbin, so the pictures reach GTK as
+GL textures. GTK's default Vulkan renderer then has to export each texture
+as a DMA-BUF. Mesa's panfrost GL driver (Mali, panthor) can't export
+textures it allocated as private: every frame prints
+"MESA: error: drmPrimeHandleToFD() failed (err=22)" and GTK falls back to
+a copy. With the OpenGL renderer the textures are used directly.
+
+Measured on a Radxa Orion O6N, 2560x1440 H.264 from the V4L2 decoder:
+78% of a core with Vulkan, 23% with OpenGL. A GSK_RENDERER set by the
+user still wins.
+
+--- a/showtime/showtime.in
++++ b/showtime/showtime.in
+@@ -24,6 +24,15 @@
+     gettext.install("@BIN_NAME@")
+ 
+ if __name__ == "__main__":
++    import os
++
++    # Draw with GTK's OpenGL renderer unless the user chose one. With the
++    # Vulkan renderer, the GL textures from glsinkbin must be exported as
++    # DMA-BUFs again, which Mesa's panfrost driver can't do: an error for
++    # every frame and a copy, 78% of a core instead of 23% for a 1440p
++    # film from the V4L2 decoder.
++    os.environ.setdefault("GSK_RENDERER", "ngl")
++
+     import gi
+ 
+     gi.require_version("Gtk", "4.0")

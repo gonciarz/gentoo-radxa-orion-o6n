@@ -34,7 +34,7 @@ Is the GPU used? In a terminal in GNOME, `eglinfo -B` must name the Mali-G720; `
 
 ## 2. Video with the VPU
 
-The VPU driver is part of the system ([system.md §6](system.md#6-vpu)); the players need patches to use it. Build them with the patches from the start: first the [ffmpeg](vpu-setup.md#ffmpeg), [GStreamer](vpu-setup.md#gstreamer) and [Showtime](vpu-setup.md#showtime) steps of vpu-setup.md (after its `mkdir` lines in [step 4](vpu-setup.md#4-patch-the-programs)), then:
+The VPU driver is part of the system ([system.md §6](system.md#6-vpu)); the players need patches to use it. Build them with the patches from the start: first the [ffmpeg](vpu-setup.md#ffmpeg) and [GStreamer](vpu-setup.md#gstreamer) steps of vpu-setup.md (after its `mkdir` lines in [step 4](vpu-setup.md#4-patch-the-programs)) and the `cp` line of its [Showtime](vpu-setup.md#showtime) step, then:
 
 ```bash
 cd /etc/portage

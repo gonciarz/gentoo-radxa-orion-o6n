@@ -1,6 +1,6 @@
 # Results
 
-Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1.0.2, ffmpeg 8.1.3, GStreamer 1.26.11, VLC 3.0.24, Showtime 50.1.1, Firefox 161.0, ungoogled-chromium 158.0.8127.107, all with the patches from this repository. Showtime ran with `GSK_RENDERER=ngl`, before its patch ([why](vpu-setup.md#showtime)). The method: [vpu-testing.md](vpu-testing.md).
+Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1.0.2, ffmpeg 8.1.3, GStreamer 1.26.11, VLC 3.0.24, Showtime 50.1.1, Firefox 161.0, ungoogled-chromium 158.0.8127.107, all with the patches from this repository. Showtime ran unpatched with `GSK_RENDERER=ngl` ([why](vpu-setup.md#showtime)), except the cells marked ᵖ. The method: [vpu-testing.md](vpu-testing.md).
 
 **Exact** means that every picture is identical, byte for byte, to the CPU decoder's. **dB** is PSNR; above about 40 dB, differences are hard to see.
 
@@ -44,84 +44,80 @@ The test picture is easy to compress, so the CPU is slower with real films. The 
 
 ### CPU
 
-In percent of one of the 12 cores: all processes of the player, from 5 s after its start to the end. Each cell: **with the VPU** → in software.
+In percent of one of the 12 cores: all processes of the player, from 5 s after its start to the end. Each cell: in software → **with the VPU**.
 
 **2560x1440**
 
 | Film | Showtime | VLC | Firefox | Chromium |
 |---|---|---|---|---|
-| H.264 | **23%** → 240% | **37%** → 170% | **76%** → 241% | **36%** → 176% |
-| HEVC | **23%** → 265% | **34%** → 200% | **75%** → 254% | **35%** → 202% |
-| HEVC 10-bit | **26%** → 297% ✗ | **64%** → 285% | **75%** → 345% | **37%** → 313% |
-| VP9 | **22%** → 278% | **35%** → 196% | **74%** → 256% | **39%** → 255% |
-| AV1 | **22%** → – | **35%** → 140% | **75%** → 215% | **37%** → 165% |
+| H.264 | 450% → **23%** | 149% → **13%** | 241% → **76%** | 176% → **36%** |
+| HEVC | 265%ᵖ → **23%** | 177% → **13%** | 254% → **75%** | 202% → **35%** |
+| HEVC 10-bit | 297%ᵖ ✗ → **26%** | 251% → **22%** | 345% → **75%** | 313% → **37%** |
+| VP9 | 278%ᵖ → **22%** | 173% → **13%** | 256% → **74%** | 255% → **39%** |
+| AV1 | – → **22%** | 117% → **12%** | 215% → **75%** | 165% → **37%** |
 
 **4K (3840x2160)**
 
 | Film | Showtime | VLC | Firefox | Chromium |
 |---|---|---|---|---|
-| H.264 | **25%** → 593% ✗ | **70%** → 241% | **69%** → 304% | **35%** → 249% |
-| HEVC | **26%** → 754% ✗ | **72%** → 314% | **66%** → 366% | **35%** → 306% |
-| HEVC 10-bit | **30%** → 802% ✗ | **121%** → 518% | **69%** → 603% | **35%** → 589% |
-| VP9 | **26%** → 368% | **69%** → 281% | **66%** → 382% | **36%** → 353% |
-| AV1 | **26%** → – | **70%** → 246% | **66%** → 313% | **34%** → 268% |
+| H.264 | 593% ✗ → **25%** | 167% → **20%** | 304% → **69%** | 249% → **35%** |
+| HEVC | 754% ✗ → **26%** | 283% → **20%** | 366% → **66%** | 306% → **35%** |
+| HEVC 10-bit | 802% ✗ → **30%** | 432% → **42%** | 603% → **69%** | 589% → **35%** |
+| VP9 | 368% → **26%** | 247% → **20%** | 382% → **66%** | 353% → **36%** |
+| AV1 | – → **26%** | 217% → **20%** | 313% → **66%** | 268% → **34%** |
 
-✗ can't keep up: Showtime shows only 2 to 204 of the 1802 pictures. – not measured: GStreamer, which Showtime uses, has no AV1 software decoder in this setup. ffmpeg's `avdec_*` elements leave AV1 out; `media-plugins/gst-plugins-rs` adds one ([system-desktop.md](system-desktop.md#2-video-with-the-vpu)), not measured yet. Chromium's software HEVC comes from the patch `hevc-software`. The compositor (mutter, Xwayland) comes on top: 4–10%, for VLC up to 28% in software 4K.
+✗ can't keep up: Showtime shows only 2 to 204 of the 1802 pictures. ᵖ measured with a Showtime patch that this setup doesn't use: it makes software cheaper but playback with the VPU dearer ([why](vpu-setup.md#showtime)). Without it, H.264 needs 450% instead of 240% and loses 345 pictures instead of none; expect the same for HEVC and VP9. – not measured: GStreamer, which Showtime uses, has no AV1 software decoder in this setup. ffmpeg's `avdec_*` elements leave AV1 out; `media-plugins/gst-plugins-rs` adds one ([system-desktop.md](system-desktop.md#2-video-with-the-vpu)), not measured yet. Chromium's software HEVC comes from the patch `hevc-software`. The compositor (mutter, Xwayland) comes on top: 4–10%, for VLC up to 25% in software 4K.
 
 ### Pictures lost
 
-Of 1802. Each cell: **with the VPU** / in software.
+Of 1802. Each cell: in software / **with the VPU**.
 
 | Film | Showtime | VLC | Firefox | Chromium |
 |---|---|---|---|---|
-| H.264, 2560x1440 | **0** / 0 | **0** / 0 | **51** / 90 | **2** / 1 |
-| HEVC, 2560x1440 | **0** / 0 | **0** / 1 | **53** / 82 | **2** / 2 |
-| HEVC 10-bit, 2560x1440 | **0** / ✗ | **0** / 1 | **70** / 123 | **2** / 1 |
-| VP9, 2560x1440 | **0** / 0 | **0** / 1 | **60** / 107 | **1** / 34 |
-| AV1, 2560x1440 | **0** / – | **0** / 1 | **65** / 77 | **0** / 5 |
-| H.264, 4K (see below) | **0** / ✗ | **1** / 23 | **42** / 61 | **1** / 1 |
-| HEVC, 4K | **0** / ✗ | **0** / 0 | **37** / 77 | **2** / 3 |
-| HEVC 10-bit, 4K | **0** / ✗ | **224** / 238 | **49** / 326 | **1** / 5 |
-| VP9, 4K | **0** / 12 | **0** / 14 | **62** / 110 | **2** / 8 |
-| AV1, 4K | **0** / – | **0** / 34 | **64** / 138 | **1** / 8 |
+| H.264, 2560x1440 | 345 / **0** | 0 / **0** | 90 / **51** | 1 / **2** |
+| HEVC, 2560x1440 | 0ᵖ / **0** | 0 / **0** | 82 / **53** | 2 / **2** |
+| HEVC 10-bit, 2560x1440 | ✗ / **0** | 0 / **0** | 123 / **70** | 1 / **2** |
+| VP9, 2560x1440 | 0ᵖ / **0** | 0 / **0** | 107 / **60** | 34 / **1** |
+| AV1, 2560x1440 | – / **0** | 0 / **0** | 77 / **65** | 5 / **0** |
+| H.264, 4K (see below) | ✗ / **0** | 0 / **1** | 61 / **42** | 1 / **1** |
+| HEVC, 4K | ✗ / **0** | 0 / **0** | 77 / **37** | 3 / **2** |
+| HEVC 10-bit, 4K | ✗ / **0** | 0 / **1** | 326 / **49** | 5 / **1** |
+| VP9, 4K | 12 / **0** | 15 / **0** | 110 / **62** | 8 / **2** |
+| AV1, 4K | – / **0** | 20 / **0** | 138 / **64** | 8 / **1** |
 
-**H.264 in 4K:** this file was cut from the film without re-encoding. It starts at the keyframe 1.1 s earlier, and the file marks those first 66 pictures as hidden. ffmpeg and Firefox decode them and don't show them. VLC and Chromium on the VPU show them too late and count them as lost: 27 and 69, all at the start. Chromium in software hides them. The row shows the same film cut cleanly at a keyframe (1518 pictures), so it measures playback, not the file. The other films start with a keyframe.
+**H.264 in 4K:** this file was cut from the film without re-encoding. It starts at the keyframe 1.1 s earlier, and the file marks those first 66 pictures as hidden. ffmpeg and Firefox decode them and don't show them. VLC and Chromium on the VPU show them too late and count them as lost: 28 and 69, all at the start. Chromium in software hides them. The row shows the same film cut cleanly at a keyframe (1518 pictures), so it measures playback, not the file. The other films start with a keyframe.
 
 ### What it means
 
-- **The VPU saves 1 to 5.5 cores per film.** With it, every player needs less than one core for every film (only VLC with 10-bit HEVC in 4K needs 1.2); in software they need 1.4 to 8 cores.
+- **The VPU saves 1 to 5.5 cores per film.** With it, every player needs less than one core for every film; in software they need 1.2 to 8 cores.
 - **With the VPU the codec doesn't matter:** H.264, HEVC, VP9 and AV1 cost the same. The decoding itself costs almost nothing (ffmpeg, [above](#decoding-4k-and-8k)); the rest is the player handing the pictures to the screen.
-- **Showtime and Chromium** play everything with the VPU at 22–39% of one core. Showtime can't play 4K in software at all (except VP9), nor 10-bit HEVC at 2560x1440; AV1 it plays only with the VPU here.
-- **VLC** is fine at 2560x1440. At 4K it needs twice the CPU, and with 10-bit HEVC more than a core and loses pictures. The VPU isn't the cause: VLC loses about as many in software.
+- **Showtime and Chromium** play everything with the VPU at 22–39% of one core. Showtime can't play 4K in software at all (except VP9), nor 10-bit HEVC at 2560x1440, and loses a fifth of the pictures of H.264 at 2560x1440; AV1 it plays only with the VPU here.
+- **VLC** needs the least with the VPU: 12–22% at 2560x1440, 20–42% at 4K, and loses at most 1 picture, at the start, with the patch `gl-no-pbo-panfrost`. At 8K it loses none with the VPU (H.264, HEVC, VP9, AV1; in software AV1 loses 24 of 180). Without it, VLC uploaded every picture through a slow path of Mesa's Mali driver: 34–121% of a core, and 224 pictures lost with 4K 10-bit HEVC.
 - **Firefox** needs the most and loses 2–4% of the pictures with the VPU, more without it (61–326).
 
 ## Chromium
 
-Tested with `ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay), built with the V4L2 decoder and all eight patches ([how](vpu-setup.md#chromium)). Its sandbox stays on. With `v4l2-decode-default` it uses the VPU without any start option: `chrome://gpu` says "Video Decode: Hardware accelerated".
+`ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay) with the V4L2 decoder and the ten patches ([how](vpu-setup.md#chromium)), sandbox on, no start options.
 
 | Video | Result |
 |---|---|
-| H.264, VP9, AV1 | on the VPU up to 8K |
-| VP8 | on the VPU up to 4K |
-| VP9 and AV1, 10-bit | on the VPU up to 8K. In 10 bits with the patches `v4l2-p010` and `v4l2-single-plane-p010` (1080p, 4K, 8K); without them Chromium picks the 8-bit format the driver also offers, and the VPU rounds to 8 bits |
-| H.264, 10-bit | in software |
-| HEVC, 8 and 10-bit | on the VPU up to 8K, with the `v4l2-hevc` patch; lossless HEVC too. In software only with `hevc-software` ([¹](#decoding-1080p)); 10-bit on the VPU as with VP9 and AV1. Without the driver patch `poll-wakeup` about 1 in 6 starts showed no picture and no error: the driver's `poll()` missed the first pictures when Chromium started waiting before the picture buffers existed. With it, 36 of 36 starts played |
-| VP9, 12-bit | 1080p switches to software; 4K shows nothing |
+| H.264, VP9, AV1 | VPU up to 8K |
+| VP8 | VPU up to 4K |
+| HEVC, 8 and 10-bit | VPU up to 8K (`v4l2-hevc`), lossless too; needs the driver patch `poll-wakeup`, without it about 1 in 6 starts stayed black. Software only with `hevc-software` ([¹](#decoding-1080p)) |
+| VP9, AV1, HEVC 10-bit | VPU in 10 bits (`v4l2-p010`, `v4l2-single-plane-p010`); without them rounded to 8 bits |
+| H.264 10-bit | software |
+| VP9 12-bit | 1080p in software; 4K shows nothing |
 
-**Colours:** with the `v4l2-bt709` patch, video marked as BT.709 (most HD video) or BT.601 looks the same on the VPU and in software: 62–69 dB at 1080p and 4K, 49–53 dB at 480p, in H.264, VP8, VP9 and AV1. Without the patch Chromium converts BT.709 with the BT.601 matrix, a workaround for ChromeOS devices. Video without colour information: Chromium's own software decoders assume BT.601 for VP9 and AV1, its hardware path BT.709, so without a fix those two differ (25 dB), in Chromium itself, not on the VPU. 10-bit video in Chromium's software path had too little blue. Chromium converts software-decoded 10-bit video to RGB on the CPU with libyuv, and libyuv by default caps the factor by which Cb adds to blue at 128 instead of 135 for BT.709. Its SIMD code works with the exact factors on Arm and x86; Chromium's Android build uses them, the Linux build doesn't. Measured against the clip itself, blue was Y + 1.751 Cb instead of Y + 1.856 Cb; red and green were right. With the patch `libyuv-arm64-exact-blue` blue is Y + 1.845 Cb, as on the VPU (Y + 1.849 Cb): the software picture matches the VPU picture at 51–52 dB (before about 31 dB), and on screen blue is as close as red and green (38 dB, before 27.5 dB). The screen picture still differs because on Linux Chromium converts software 10-bit frames to RGB on the CPU (to 10-bit RGB, with libyuv) before they reach the compositor, which would let the GPU do it. With the patch `high-bit-depth-gpu-upload` the GPU converts them: the screen picture matches the VPU, and 10-bit in software needs less CPU ([table](#software-10-bit-with-and-without-high-bit-depth-gpu-upload)); the start option `--disable-gpu-memory-buffer-video-frames` does the same for an unpatched Chromium. 8-bit video is not affected. The patch `untagged-colour-guess` makes all of Chromium guess by height, like other players (BT.709 from 720 lines up): untagged video then matches too, 74–77 dB at 1080p and 50–54 dB at 480p in all codecs.
+**Colours:** each patch fixes one difference between the VPU and software. dB compares the same picture from both; 50 dB and more looks the same.
 
-**Dropped pictures:** in the headless test, 0–15 of 180 at 30 pictures per second, with the VPU and in software; 0–2 of 360 at 60. Longer 4K clips (30 s) show where they come from:
-
-| 4K, 30 s | VPU | software |
+| Patch | Without it | With it |
 |---|---|---|
-| H.264, 30 fps (900 pictures) | 52, two every 1.1–1.4 s | 28 |
-| HEVC 10-bit, 30 fps (900) | 52, two every 0.7–1.4 s | 31 |
-| H.264, 60 fps (1800) | 1, in the first 0.1 s | 3, at the start |
-| HEVC 10-bit, 60 fps (1800) | 3, in the first 0.1 s | 22, scattered, at 367% CPU |
+| `v4l2-bt709` | BT.709 video converted with the BT.601 matrix (a ChromeOS workaround) | 62–69 dB at 1080p and 4K, 49–53 dB at 480p |
+| `untagged-colour-guess` | video without colour information: software assumes BT.601, the VPU path BT.709 (25 dB) | 74–77 dB at 1080p, 50–54 dB at 480p |
+| `libyuv-arm64-exact-blue` | software 10-bit has too little blue: libyuv caps the blue factor (31 dB) | 51–52 dB |
+| `high-bit-depth-gpu-upload` | software 10-bit converted to RGB on the CPU, colours off on screen (35 dB) | 60–62 dB on screen, less CPU ([below](#software-10-bit-with-and-without-high-bit-depth-gpu-upload)) |
 
-At 30 fps the losses keep a steady beat and grow with the length of the clip; at 60 fps, where every picture meets a refresh of the virtual 60 Hz screen, they are gone. So they come from the test's virtual screen, not from decoding. The one real limit is 4K60 HEVC 10-bit in software. On a real 60 Hz screen Chromium dropped 2 of 3500 pictures on YouTube; 30 fps on a real screen is not counted yet.
-
-**CPU:** all Chromium processes together, in percent of one of the 12 cores, while a clip plays:
+**CPU:** all Chromium processes, in percent of one core:
 
 | | 1080p | 4K |
 |---|---|---|
@@ -131,13 +127,22 @@ At 30 fps the losses keep a steady beat and grow with the length of the clip; at
 | software, VP9 | 80% | 199% |
 | software, AV1 | 77% | 176% |
 
-With the VPU the load doesn't grow with the size; about a third of a core is Chromium's GPU process, which hands the pictures to the screen.
+Measured with 6-second clips, so the start is included; in 30-second 4K clips the VPU needs 24–25%. With the VPU the load doesn't grow with the size; about a third of a core is the GPU process.
+
+**Dropped pictures:** in the headless test (virtual 60 Hz screen), 4K, 30 s:
+
+| | VPU | software |
+|---|---|---|
+| H.264, 30 fps (900 pictures) | 52 | 28 |
+| HEVC 10-bit, 30 fps (900) | 52 | 31 |
+| H.264, 60 fps (1800) | 1 | 3 |
+| HEVC 10-bit, 60 fps (1800) | 3 | 22, at 367% CPU |
+
+At 30 fps the losses come in a steady beat against the virtual screen and vanish at 60 fps: an effect of the test, not of decoding. The only real limit is 4K60 HEVC 10-bit in software. Not yet counted on a real screen at 30 fps.
 
 ### Software 10-bit, with and without `high-bit-depth-gpu-upload`
 
-Chromium decodes 10-bit video in software only when the VPU can't take it (12-bit, several videos at once, hardware decoding off), or on machines without a hardware decoder. With the VPU patches, HEVC, VP9 and AV1 10-bit normally play on the VPU, so on this board the patch is a safety net; for Linux in general it is the main path for AV1 and VP9 10-bit.
-
-4K, 30 fps, 6 s, software decoding. "Screen" compares a screenshot of the last picture with the same picture from the VPU; CPU is all Chromium processes in percent of one core.
+Software 10-bit is used when the VPU can't take the video, and on machines without a hardware decoder. 4K, 30 fps, software; screen compared with the VPU:
 
 | 4K, software | screen, without | **with** | CPU, without | **with** |
 |---|---|---|---|---|
@@ -147,7 +152,7 @@ Chromium decodes 10-bit video in software only when the VPU can't take it (12-bi
 | H.264 8-bit | 62 dB | 62.2 dB | 117% | 114% |
 | VP9 8-bit | 62 dB | 62.1 dB | 207% | 204% |
 
-With the patch, 30 s clips at 30 and 60 fps give the same: 60.7–62.5 dB on screen.
+An unpatched Chromium gets the same with `--disable-gpu-memory-buffer-video-frames`.
 
 ## Encoding, 1080p
 
@@ -169,7 +174,7 @@ H.264, HEVC, VP9 and JPEG also encode at 4K and 8K, VP8 at 4K.
 |---|---|
 | **12-bit video:** Firefox plays VP9 in software but shows no picture for HEVC; VLC shows neither; Showtime fails with both | VLC and Firefox can play both in software, and Showtime can play VP9: they should switch to it; open |
 | **Firefox** crashed in 2 of 6 runs with five videos playing at once, then in 0 of 20 | cause unknown |
-| **VLC at 8K** loses 15–17 of 180 pictures | not the VPU: VLC loses 15–44 in software |
+| **GTK 4 with Vulkan** can't use OpenGL textures from Mesa's Mali driver: the driver refuses to export them (`drmPrimeHandleToFD() failed` for every picture), and GTK copies each picture instead (78% of a core instead of 23% for Showtime with the VPU) | avoided for Showtime with the patch `gl-renderer` ([Showtime](vpu-setup.md#showtime)); other GTK 4 programs that pass OpenGL textures to GTK: start them with `GSK_RENDERER=ngl`; the cause, in Mesa, is open |
 | **VLC with `--codec=gstdecode,any`** leaves out the last 5–13 pictures | open; plain `vlc` isn't affected |
 | **VP8 made by the VPU** looks wrong in ffmpeg's own `vp8` decoder when it uses threads | an ffmpeg bug; `libvpx`, the VPU and `-threads 1` are right |
 | **Other boards** with the CIX P1 | not tested |

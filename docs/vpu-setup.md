@@ -92,21 +92,21 @@ gst-inspect-1.0 v4l2av1dec | head -3
 
 ### Showtime
 
-No patch, but start Showtime with GTK's OpenGL renderer. GTK 4 draws with Vulkan by default, and then Showtime with the VPU needs 78% of a core for a 2560x1440 film instead of 23%, and Mesa prints `drmPrimeHandleToFD() failed` for every picture: Showtime sends the pictures through OpenGL (`glsinkbin`), and GTK's Vulkan renderer has to export them from OpenGL again, which Mesa's Mali OpenGL driver can't. Leaving `glsinkbin` out stops the errors but costs even more (115%): GTK then doesn't take the VPU's pictures without a copy.
+1 patch for version 50.1.1, `gl-renderer`: Showtime draws with GTK's OpenGL renderer. GTK 4 draws with Vulkan by default, and then Showtime with the VPU needs 78% of a core for a 2560x1440 film instead of 23%, and Mesa prints `drmPrimeHandleToFD() failed` for every picture: Showtime sends the pictures through OpenGL (`glsinkbin`), and GTK's Vulkan renderer has to export them from OpenGL again, which Mesa's Mali OpenGL driver can't. Leaving `glsinkbin` out stops the errors but costs even more (115%): GTK then doesn't take the VPU's pictures without a copy. In software it is the other way round: without `glsinkbin` Showtime needs 240% instead of 450% for that film and loses no pictures instead of 345. With the VPU those films cost 23% and lose nothing, so the setup keeps `glsinkbin` and helps the VPU, not software.
 
-As the normal user, only for Showtime (other GTK 4 programs keep Vulkan):
+The patch sets `GSK_RENDERER=ngl` in Showtime's launcher only; other GTK 4 programs keep Vulkan, and a `GSK_RENDERER` you set yourself still wins.
 
 ```bash
-mkdir -p ~/.local/share/applications ~/.local/share/dbus-1/services
-sed 's|^Exec=showtime|Exec=env GSK_RENDERER=ngl showtime|' /usr/share/applications/org.gnome.Showtime.desktop > ~/.local/share/applications/org.gnome.Showtime.desktop
-sed 's|^Exec=/usr/bin/showtime|Exec=/usr/bin/env GSK_RENDERER=ngl /usr/bin/showtime|' /usr/share/dbus-1/services/org.gnome.Showtime.service > ~/.local/share/dbus-1/services/org.gnome.Showtime.service
+cp -r /var/db/repos/o6n/patches/media-video/showtime /etc/portage/patches/media-video/
+emerge --ask --oneshot media-video/showtime
+grep GSK_RENDERER /usr/bin/showtime
 ```
 
-Log out and in. After a Showtime update, run the two `sed` lines again. From a terminal: `GSK_RENDERER=ngl showtime file`.
+Without the patch: `GSK_RENDERER=ngl showtime file`.
 
 ### VLC
 
-3 patches for version 3.0.24.
+4 patches for version 3.0.24. `gl-no-pbo-panfrost` turns off VLC's PBO uploads on Mesa's Mali driver, where they are slow: a 4K60 HEVC 10-bit film then loses 1 instead of 221 pictures, at 43% of a core instead of 122%.
 
 ```bash
 cp -r /var/db/repos/o6n/patches/media-video/vlc /etc/portage/patches/media-video/
@@ -131,7 +131,7 @@ emerge --ask =www-client/firefox-161.0
 
 ### Chromium
 
-Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 10 patches for version 158. Tested: `linux-sandbox`, `hevc`, `bt709`, `v4l2-decode-default`, `untagged-colour-guess`, `v4l2-p010`, `v4l2-single-plane-p010`, `hevc-software` and `libyuv-arm64-exact-blue` (the right blue for software-decoded 10-bit video, [results](vpu-results.md#chromium)). `high-bit-depth-gpu-upload` lets the GPU convert software-decoded 10-bit video instead of the CPU (built and measured); without the patch, the start option `--disable-gpu-memory-buffer-video-frames` (in `CHROMIUM_FLAGS`, `/etc/chromium/default`) does the same for 10-bit video. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself, so leave it out if you don't want it. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
+Gentoo has no Chromium package; `www-client/ungoogled-chromium` is in the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay). 10 patches for version 158. Tested: `v4l2-linux-sandbox`, `v4l2-hevc`, `v4l2-bt709`, `v4l2-decode-default`, `untagged-colour-guess`, `v4l2-p010`, `v4l2-single-plane-p010`, `hevc-software` and `libyuv-arm64-exact-blue` (the right blue for software-decoded 10-bit video, [results](vpu-results.md#chromium)). `high-bit-depth-gpu-upload` lets the GPU convert software-decoded 10-bit video instead of the CPU (built and measured); without the patch, the start option `--disable-gpu-memory-buffer-video-frames` (in `CHROMIUM_FLAGS`, `/etc/chromium/default`) does the same for 10-bit video. `hevc-software` adds the software HEVC decoder that Chromium leaves out; it is for your own builds, not for Chromium itself, so leave it out if you don't want it. The build took about 13 hours on this board and needs more space than a RAM disk has, so it runs on the SSD.
 
 ```bash
 eselect repository add pf4public git https://github.com/PF4Public/gentoo-overlay.git

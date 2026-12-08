@@ -24,7 +24,7 @@ export SIZES="${SIZES:-2560x1440 3840x2160 7680x4320}" CODECS="${CODECS:-h264 he
 # from 5 s after its start to the end of the clip: all its processes, and the compositor (mutter, Xwayland) apart.
 # Chromium also saves the last picture of every clip in /tmp/o6n-fftest/pics; after a run with CRHW=0 and one
 # with CRHW=1 the two are compared. CRFLAGS: more start options for Chromium
-# GDBG: GStreamer debug categories for Showtime; GSK: GTK renderer for Showtime (ngl, vulkan)
+# GDBG: GStreamer debug categories for Showtime; GSK: GTK renderer for Showtime (ngl, vulkan; default: leave GSK_RENDERER unset)
 export CRHW=${CRHW:-1} CRFLAGS="${CRFLAGS:-}" CHROMIUM="${CHROMIUM:-$(command -v ungoogled-chromium-beta ungoogled-chromium chromium chromium-browser | head -1)}"
 export FFHW=${FFHW:-1} VLCHW=${VLCHW:-1} GSTHW=${GSTHW:-1} GDBG="${GDBG:-GST_ELEMENT_FACTORY:4,basesink:5}" GSK=${GSK:-ngl} PORT=18472 APPS="${APPS:-showtime vlc firefox${CHROMIUM:+ chromium}}"
 mkdir -p $W/{run,home,big,logs-big,pics}; chmod 700 $W/run; rm -f $W/logs-big/* $W/run/.mutter-Xwaylandauth.*
@@ -347,8 +347,9 @@ cpuw() { rm -f $L/cpu-$1; [ $SECS -ge 15 ] && { python3 -I $W/cpu.py $1 5 $SECS 
 
 for f in $CLIPS; do
   [ $GSTHW = 0 ] && export GST_PLUGIN_FEATURE_RANK=v4l2h264dec:0,v4l2h265dec:0,v4l2vp9dec:0,v4l2vp8dec:0,v4l2av1dec:0
-  has showtime && cpuw showtime-$f && O6N_CPU=showtime-$f GSK_RENDERER=$GSK GST_DEBUG_NO_COLOR=1 GST_DEBUG="$GDBG" GST_DEBUG_FILE=$L/showtime-$f.gst \
-    timeout -k 5 $((SECS+6)) showtime $W/big/$f > $L/showtime-$f.err 2>&1
+  gskenv="GSK_RENDERER=$GSK"; [ "$GSK" = default ] && gskenv="-u GSK_RENDERER"
+  has showtime && cpuw showtime-$f && O6N_CPU=showtime-$f GST_DEBUG_NO_COLOR=1 GST_DEBUG="$GDBG" GST_DEBUG_FILE=$L/showtime-$f.gst \
+    env $gskenv timeout -k 5 $((SECS+6)) showtime $W/big/$f > $L/showtime-$f.err 2>&1
   # the clip stops on its last picture, then VLC is asked for its own counters
   has vlc && { cpuw vlc-$f; (sleep $((SECS+4)); echo stats; sleep 1; echo quit) | O6N_CPU=vlc-$f DISPLAY=$X XAUTHORITY=$XA timeout -k 5 $((SECS+14)) \
     vlc -I rc --rc-fake-tty -A dummy --no-audio --no-osd --no-video-title-show --play-and-pause -vv $([ $VLCHW = 0 ] && echo --avcodec-hw=none) $W/big/$f > $L/vlc-$f.log 2>&1; echo "exit $?" >> $L/vlc-$f.log; }
