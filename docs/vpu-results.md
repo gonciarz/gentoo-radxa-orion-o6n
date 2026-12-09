@@ -1,6 +1,6 @@
 # Results
 
-Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1.0.2, ffmpeg 8.1.3, GStreamer 1.26.11, VLC 3.0.24, Showtime 50.1.1, Firefox 161.0, ungoogled-chromium 158.0.8127.107, all with the patches from this repository. Showtime ran unpatched with `GSK_RENDERER=ngl` ([why](vpu-setup.md#showtime)), except the cells marked ᵖ. The method: [vpu-testing.md](vpu-testing.md).
+Measured in December 2026 on a Radxa Orion O6N: kernel 7.3.6, `cix-vpu-driver` 1.0.2, ffmpeg 8.1.3, GStreamer 1.26.11, VLC 3.0.24, Showtime 50.1.1, Firefox 161.0, ungoogled-chromium 158.0.8127.107, all with the patches from this repository. Showtime ran with GTK's OpenGL renderer ([why](vpu-setup.md#showtime)). The method: [vpu-testing.md](vpu-testing.md).
 
 **Exact** means that every picture is identical, byte for byte, to the CPU decoder's. **dB** is PSNR; above about 40 dB, differences are hard to see.
 
@@ -40,60 +40,64 @@ The test picture is easy to compress, so the CPU is slower with real films. The 
 
 ## A film at 60 pictures per second
 
-30 seconds of Big Buck Bunny (© Blender Foundation, CC BY 3.0), 1802 pictures at 60 per second, in 4K and scaled to 2560x1440, played on a virtual 2560x1440 screen. Each player plays each film twice: with the VPU and in software.
+30 seconds of Big Buck Bunny (© Blender Foundation, CC BY 3.0), 1802 pictures at 60 per second, in 4K and scaled to 2560x1440, played on a virtual 2560x1440 screen. Each player plays each film three times with the VPU and three times in software, in alternating rounds; the tables show the median. The three rounds differ by at most 1–3 points of CPU.
 
 ### CPU
 
-In percent of one of the 12 cores: all processes of the player, from 5 s after its start to the end. Each cell: in software → **with the VPU**.
+In percent of one of the 12 cores, measured with `perf stat`: all processes of the player, from 5 s after the film starts to its end. Each cell: in software → **with the VPU**.
 
 **2560x1440**
 
 | Film | Showtime | VLC | Firefox | Chromium |
 |---|---|---|---|---|
-| H.264 | 450% → **23%** | 149% → **13%** | 241% → **76%** | 176% → **36%** |
-| HEVC | 265%ᵖ → **23%** | 177% → **13%** | 254% → **75%** | 202% → **35%** |
-| HEVC 10-bit | 297%ᵖ ✗ → **26%** | 251% → **22%** | 345% → **75%** | 313% → **37%** |
-| VP9 | 278%ᵖ → **22%** | 173% → **13%** | 256% → **74%** | 255% → **39%** |
-| AV1 | – → **22%** | 117% → **12%** | 215% → **75%** | 165% → **37%** |
+| H.264 | 451% → **24%** | 148% → **13%** | 210% → **30%** | 176% → **32%** |
+| HEVC | 503% → **24%** | 177% → **12%** | 225% → **29%** | 197% → **32%** |
+| HEVC 10-bit | 724% ✗ → **26%** | 249% → **19%** | 314% → **31%** | 288% → **33%** |
+| VP9 | 264% → **24%** | 174% → **13%** | 229% → **30%** | 255% → **33%** |
+| AV1 | 223% → **24%** | 121% → **13%** | 182% → **29%** | 161% → **31%** |
 
 **4K (3840x2160)**
 
 | Film | Showtime | VLC | Firefox | Chromium |
 |---|---|---|---|---|
-| H.264 | 593% ✗ → **25%** | 167% → **20%** | 304% → **69%** | 249% → **35%** |
-| HEVC | 754% ✗ → **26%** | 283% → **20%** | 366% → **66%** | 306% → **35%** |
-| HEVC 10-bit | 802% ✗ → **30%** | 432% → **42%** | 603% → **69%** | 589% → **35%** |
-| VP9 | 368% → **26%** | 247% → **20%** | 382% → **66%** | 353% → **36%** |
-| AV1 | – → **26%** | 217% → **20%** | 313% → **66%** | 268% → **34%** |
+| H.264 | 562% ✗ → **26%** | 207% → **24%** | 276% → **27%** | 246% → **28%** |
+| HEVC | 739% ✗ → **27%** | 280% → **23%** | 341% → **27%** | 305% → **30%** |
+| HEVC 10-bit | 791% ✗ → **31%** | 432% → **43%** | 557% → **29%** | 543% → **32%** |
+| VP9 | 370% → **27%** | 247% → **21%** | 350% → **27%** | 357% → **31%** |
+| AV1 | 309% ✗ → **27%** | 221% → **21%** | 284% → **26%** | 262% → **27%** |
 
-✗ can't keep up: Showtime shows only 2 to 204 of the 1802 pictures. ᵖ measured with a Showtime patch that this setup doesn't use: it makes software cheaper but playback with the VPU dearer ([why](vpu-setup.md#showtime)). Without it, H.264 needs 450% instead of 240% and loses 345 pictures instead of none; expect the same for HEVC and VP9. – not measured: GStreamer, which Showtime uses, has no AV1 software decoder in this setup. ffmpeg's `avdec_*` elements leave AV1 out; `media-plugins/gst-plugins-rs` adds one ([system-desktop.md](system-desktop.md#2-video-with-the-vpu)), not measured yet. Chromium's software HEVC comes from the patch `hevc-software`. The compositor (mutter, Xwayland) comes on top: 4–10%, for VLC up to 25% in software 4K.
+✗ can't keep up: Showtime shows only 2 to 61 of the 1802 pictures. Showtime's AV1 in software is `dav1ddec` from `media-plugins/gst-plugins-rs` ([system-desktop.md](system-desktop.md#2-video-with-the-vpu)). Chromium's software HEVC comes from the patch `hevc-software`. The compositor (mutter, Xwayland) comes on top: 4–10%, for VLC up to 26% in software 4K. With the VPU the big cores run at 1.1–1.5 GHz and the whole board is busy with less than 0.6 of a core; the four small cores stay idle.
 
 ### Pictures lost
 
-Of 1802. Each cell: in software / **with the VPU**.
+Of 1802, the median of three runs. Each cell: in software / **with the VPU**. Firefox starts the film 60 s after its own start ([below](#what-it-means)).
 
 | Film | Showtime | VLC | Firefox | Chromium |
 |---|---|---|---|---|
-| H.264, 2560x1440 | 345 / **0** | 0 / **0** | 90 / **51** | 1 / **2** |
-| HEVC, 2560x1440 | 0ᵖ / **0** | 0 / **0** | 82 / **53** | 2 / **2** |
-| HEVC 10-bit, 2560x1440 | ✗ / **0** | 0 / **0** | 123 / **70** | 1 / **2** |
-| VP9, 2560x1440 | 0ᵖ / **0** | 0 / **0** | 107 / **60** | 34 / **1** |
-| AV1, 2560x1440 | – / **0** | 0 / **0** | 77 / **65** | 5 / **0** |
-| H.264, 4K (see below) | ✗ / **0** | 0 / **1** | 61 / **42** | 1 / **1** |
-| HEVC, 4K | ✗ / **0** | 0 / **0** | 77 / **37** | 3 / **2** |
-| HEVC 10-bit, 4K | ✗ / **0** | 0 / **1** | 326 / **49** | 5 / **1** |
-| VP9, 4K | 12 / **0** | 15 / **0** | 110 / **62** | 8 / **2** |
-| AV1, 4K | – / **0** | 20 / **0** | 138 / **64** | 8 / **1** |
+| H.264, 2560x1440 | 352 / **0** | 0 / **0** | 5 / **1** | 2 / **2** |
+| HEVC, 2560x1440 | 276 / **0** | 0 / **0** | 5 / **1** | 0 / **1** |
+| HEVC 10-bit, 2560x1440 | ✗ / **0** | 0 / **0** | 24 / **1** | 2 / **1** |
+| VP9, 2560x1440 | 2 / **0** | 0 / **0** | 31 / **2** | 12 / **1** |
+| AV1, 2560x1440 | 78 / **0** | 0 / **0** | 19 / **2** | 5 / **2** |
+| H.264, 4K (see below) | ✗ / **0** | 0 / **1** | 5 / **1** | 2 / **2** |
+| HEVC, 4K | ✗ / **0** | 0 / **0** | 22 / **2** | 1 / **1** |
+| HEVC 10-bit, 4K | ✗ / **0** | 0 / **0** | 268 / **1** | 22 / **2** |
+| VP9, 4K | 26 / **0** | 18 / **0** | 71 / **3** | 5 / **2** |
+| AV1, 4K | ✗ / **0** | 25 / **0** | 61 / **1** | 8 / **1** |
 
 **H.264 in 4K:** this file was cut from the film without re-encoding. It starts at the keyframe 1.1 s earlier, and the file marks those first 66 pictures as hidden. ffmpeg and Firefox decode them and don't show them. VLC and Chromium on the VPU show them too late and count them as lost: 28 and 69, all at the start. Chromium in software hides them. The row shows the same film cut cleanly at a keyframe (1518 pictures), so it measures playback, not the file. The other films start with a keyframe.
 
 ### What it means
 
-- **The VPU saves 1 to 5.5 cores per film.** With it, every player needs less than one core for every film; in software they need 1.2 to 8 cores.
+- **The VPU saves 1 to 7.6 cores per film.** With it, every player needs 12–43% of one core for every film; in software they need 1.2 to 8 cores.
 - **With the VPU the codec doesn't matter:** H.264, HEVC, VP9 and AV1 cost the same. The decoding itself costs almost nothing (ffmpeg, [above](#decoding-4k-and-8k)); the rest is the player handing the pictures to the screen.
-- **Showtime and Chromium** play everything with the VPU at 22–39% of one core. Showtime can't play 4K in software at all (except VP9), nor 10-bit HEVC at 2560x1440, and loses a fifth of the pictures of H.264 at 2560x1440; AV1 it plays only with the VPU here.
-- **VLC** needs the least with the VPU: 12–22% at 2560x1440, 20–42% at 4K, and loses at most 1 picture, at the start, with the patch `gl-no-pbo-panfrost`. At 8K it loses none with the VPU (H.264, HEVC, VP9, AV1; in software AV1 loses 24 of 180). Without it, VLC uploaded every picture through a slow path of Mesa's Mali driver: 34–121% of a core, and 224 pictures lost with 4K 10-bit HEVC.
-- **Firefox** needs the most and loses 2–4% of the pictures with the VPU, more without it (61–326).
+- **Showtime and Chromium** play everything with the VPU at 24–33% of one core. Showtime can't play 4K in software at all (except VP9), nor 10-bit HEVC at 2560x1440, and loses 276–352 pictures of H.264 and HEVC and 78 of AV1 at 2560x1440.
+- **VLC** needs the least with the VPU: 12–19% at 2560x1440, 21–43% at 4K, and loses at most 1 picture, at the start, with the patch `gl-no-pbo-panfrost`. At 8K it loses none with the VPU (H.264, HEVC, VP9, AV1; in software AV1 loses 24 of 180). Without it, VLC uploaded every picture through a slow path of Mesa's Mali driver: 34–121% of a core, and 224 pictures lost with 4K 10-bit HEVC.
+- **Firefox** with the VPU needs 26–31% and loses 1–3 pictures, like Chromium. The test starts the film 60 s after Firefox: each run uses a new profile, whose first-start work stalls the screen for up to 130 ms about 3, 22 and 30 s after the start. Started right away, Firefox lost 37–70 pictures and needed 66–76%. In software it loses the most of the browsers: 5–71 pictures, 268 with 4K 10-bit HEVC.
+
+## Video widths
+
+The VPU driver aligns picture lines to 16 bytes. Mesa's Mali driver needs 64 when a program imports the two planes of a picture separately. Without ffmpeg's `stride-align` patch, videos 426, 480, 608 or 854 wide failed there: Firefox went on in software after the first picture, and mpv (`hwdec=v4l2m2m`) showed nothing (`Failed to import surface in EGL` for every picture). With it, AV1 and VP9 at eight sizes from 256x144 to 1920x1080 stay on the VPU in Firefox and mpv without an import error. Showtime and VLC don't need it: Showtime showed every picture at these widths, and every picture VLC put out was exact.
 
 ## Chromium
 

@@ -5,10 +5,11 @@
 # and, as a control, with software decoders. Compares the pictures VLC puts out with the CPU decoder of
 # ffmpeg, frame by frame, and says where they differ. Writes no files.
 #   bash tests/vpu-test-vlc.sh
+#   other clips: SIZE=854x480 FILES="/path/a.webm /path/b.webm" bash tests/vpu-test-vlc.sh (one size per run)
 cd "${VPU_CLIPS:-$HOME/vpu-test}/all" || exit 1
 exec timeout -s KILL 560 python3 - <<'PY'
 import hashlib, os, re, subprocess, sys
-W, H = 1920, 1080
+W, H = map(int, os.environ.get("SIZE", "1920x1080").split("x"))  # all FILES must have this size
 n = W * H * 3 // 2
 FILES = os.environ.get("FILES", "h264.mkv hevc.mkv vp9.webm vp8.webm av1.webm").split()
 # MP4 without B-frames has no display times; VLC showed nothing before the ffmpeg keep-dts patch

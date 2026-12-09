@@ -24,9 +24,11 @@ export SIZES="${SIZES:-2560x1440 3840x2160 7680x4320}" CODECS="${CODECS:-h264 he
 # from 5 s after its start to the end of the clip: all its processes, and the compositor (mutter, Xwayland) apart.
 # Chromium also saves the last picture of every clip in /tmp/o6n-fftest/pics; after a run with CRHW=0 and one
 # with CRHW=1 the two are compared. CRFLAGS: more start options for Chromium
+# FFWAIT: seconds Firefox shows the page before the video starts (default 60: a fresh profile's first-start work
+# stalls the screen about 3, 22 and 30 s after the start and drops pictures)
 # GDBG: GStreamer debug categories for Showtime; GSK: GTK renderer for Showtime (ngl, vulkan; default: leave GSK_RENDERER unset)
 export CRHW=${CRHW:-1} CRFLAGS="${CRFLAGS:-}" CHROMIUM="${CHROMIUM:-$(command -v ungoogled-chromium-beta ungoogled-chromium chromium chromium-browser | head -1)}"
-export FFHW=${FFHW:-1} VLCHW=${VLCHW:-1} GSTHW=${GSTHW:-1} GDBG="${GDBG:-GST_ELEMENT_FACTORY:4,basesink:5}" GSK=${GSK:-ngl} PORT=18472 APPS="${APPS:-showtime vlc firefox${CHROMIUM:+ chromium}}"
+export FFHW=${FFHW:-1} VLCHW=${VLCHW:-1} GSTHW=${GSTHW:-1} GDBG="${GDBG:-GST_ELEMENT_FACTORY:4,basesink:5}" GSK=${GSK:-ngl} FFWAIT=${FFWAIT:-60} PORT=18472 APPS="${APPS:-showtime vlc firefox${CHROMIUM:+ chromium}}"
 mkdir -p $W/{run,home,big,logs-big,pics}; chmod 700 $W/run; rm -f $W/logs-big/* $W/run/.mutter-Xwaylandauth.*
 
 # PRESET="file file ...": play these existing files in $W/big instead of making clips
@@ -63,14 +65,14 @@ import http.server, os, sys, urllib.parse
 W = os.environ["W"]
 PAGE = """<!doctype html><title>t</title><body style="margin:0;background:#000">
 <video id=v muted autoplay width=1280></video><script>
-const a=new URLSearchParams(location.search), f=a.get('f'), b=a.get('b')||'', v=document.getElementById('v'); let done=false, drops=[], last=0;
+const a=new URLSearchParams(location.search), f=a.get('f'), b=a.get('b')||'', wait=+a.get('wait')||0, v=document.getElementById('v'); let done=false, drops=[], last=0;
 setInterval(()=>{ const q=v.getVideoPlaybackQuality(); if(q.droppedVideoFrames>last){ drops.push((q.droppedVideoFrames-last)+' before '+v.currentTime.toFixed(1)+' s'); last=q.droppedVideoFrames; } },100);
 function rep(why){ if(done) return; done=true; const q=v.getVideoPlaybackQuality();
  fetch('/report?'+new URLSearchParams({f,b,why,t:v.currentTime.toFixed(2),drops:drops.join('; '),total:q.totalVideoFrames,dropped:q.droppedVideoFrames,
  w:v.videoWidth,h:v.videoHeight,err:v.error?v.error.code+' '+v.error.message:'',start:(s0?(s0-t0).toFixed(0):'-'),wall:(performance.now()-(s0||t0)).toFixed(0)})); }
-const t0=performance.now(); let s0=0;
+let t0=performance.now(), s0=0;
 v.addEventListener('playing',()=>{ if(!s0) s0=performance.now(); }); v.addEventListener('ended',()=>rep('ended')); v.addEventListener('error',()=>rep('error'));
-setTimeout(()=>rep('timeout'),SECS_MS+16000); v.src='/clip/'+f;
+setTimeout(()=>{ t0=performance.now(); setTimeout(()=>rep('timeout'),SECS_MS+16000); v.src='/clip/'+f; }, wait*1000);
 </script>"""
 
 
@@ -298,9 +300,11 @@ def ticks():
         except (OSError, IndexError, ValueError):
             pass
     app = cmp = n = 0
+    apids, cpids = [], []
     for pid, (ppid, t, tagged, driver) in procs.items():
         if pid == comp or ppid == comp:
             cmp += t
+            cpids.append(pid)
             continue
         q, hit = pid, False
         for _ in range(64):
@@ -312,18 +316,96 @@ def ticks():
             q = procs[q][0]
         if hit and not driver:
             app, n = app + t, n + 1
-    return app, cmp, n
+            apids.append(pid)
+    return app, cmp, n, apids, cpids
 
 
+# perf over the same window: the player's processes, the compositor's, and all CPUs. Each core type has its own
+# PMU (here armv8_pmuv3_0 = the big cores, armv8_pmuv3_1 = the small ones), so cycles show where the work ran and
+# don't depend on the clock speed. --no-scale: a per-process counter of one core type only runs while the process is on
+# such a core, so perf's scaling to the whole time would be wrong. Needs kernel.perf_event_paranoid <= 0.
+pmus = sorted(d for d in os.listdir("/sys/bus/event_source/devices") if d.startswith("armv8_pmuv3_"))
+pmucpus = {}
+for m in pmus:
+    cs = set()
+    for part in open(f"/sys/bus/event_source/devices/{m}/cpus").read().strip().split(","):
+        lo, _, hi = part.partition("-")
+        cs.update(range(int(lo), int(hi or lo) + 1))
+    pmucpus[m] = cs
+events = ",".join(["task-clock"] + [f"{m}/{e}/" for m in pmus for e in ("cycles", "instructions")])
+try:
+    paranoid = int(open("/proc/sys/kernel/perf_event_paranoid").read())
+except OSError:
+    paranoid = 9
+
+
+def busy():
+    out = {}
+    for line in open("/proc/stat"):
+        f = line.split()
+        if f[0].startswith("cpu") and f[0] != "cpu":
+            v = list(map(int, f[1:9]))
+            out[int(f[0][3:])] = sum(v) - v[3] - v[4]
+    return out
+
+
+def perf_start(name, target):
+    o = f"{os.environ.get('W', '/tmp')}/logs-big/perf-{tag}-{name}.csv"
+    return o, subprocess.Popen(["perf", "stat", "--no-scale", "-x", ",", "-o", o, "-e", events] + target + ["--", "sleep", str(end - start)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def perf_read(o):
+    r = {}
+    for line in open(o):
+        f = line.strip().split(",")
+        if len(f) > 2 and not line.startswith("#"):
+            try:
+                r[f[2]] = float(f[0])
+            except ValueError:
+                pass
+    return r
+
+
+import subprocess
 time.sleep(start)
 a, t0 = ticks(), time.time()
+runs = []
+if paranoid <= 0:
+    app_pids, comp_pids = a[3], a[4]
+    b0 = busy()
+    if app_pids:
+        runs.append(("player", perf_start("player", ["-p", ",".join(map(str, app_pids))])))
+    if comp_pids:
+        runs.append(("compositor", perf_start("compositor", ["-p", ",".join(map(str, comp_pids))])))
+    runs.append(("system", perf_start("system", ["-a"])))
 time.sleep(end - start)
 b, t1 = ticks(), time.time()
 hz, dt = os.sysconf("SC_CLK_TCK"), t1 - t0
 if a[2] == 0 or b[2] == 0:
     print("CPU not measured (player not running)")
-else:
-    print(f"CPU {(b[0] - a[0]) / hz / dt * 100:.0f}% of one core (compositor {(b[1] - a[1]) / hz / dt * 100:.0f}%)")
+    sys.exit()
+line = f"CPU {(b[0] - a[0]) / hz / dt * 100:.0f}% of one core (compositor {(b[1] - a[1]) / hz / dt * 100:.0f}%)"
+if paranoid > 0:
+    print(line + f" | perf: not measured, perf_event_paranoid is {paranoid}")
+    sys.exit()
+b1 = busy()
+for _, (o, pr) in runs:
+    pr.wait()
+parts = []
+for name, (o, _) in runs:
+    r = perf_read(o)
+    cyc = [r.get(f"{m}/cycles/", 0) / 1e9 / dt for m in pmus]
+    ins = sum(r.get(f"{m}/instructions/", 0) for m in pmus)
+    tot = sum(cyc)
+    txt = f"{name}: G cycles/s " + " + ".join(f"{c:.2f}" for c in cyc) + f" = {tot:.2f}, IPC {ins / (tot * 1e9 * dt) if tot else 0:.2f}"
+    if name == "system":
+        txt += ", busy cores " + " + ".join(f"{sum(b1[c] - b0[c] for c in pmucpus[m]) / hz / dt:.2f}" for m in pmus)
+    else:
+        tc = r.get('task-clock', 0) / 1000
+        txt += f", {tc / dt * 100:.0f}% of one core at {tot * dt / tc if tc else 0:.2f} GHz"
+    parts.append(txt)
+print(line + " | perf (big + small) " + "; ".join(parts))
 EOP
 
 cat > $W/session-big.sh <<'EOS'
@@ -343,7 +425,9 @@ for i in $(seq 25); do X=$(grep -oE 'public X11 display :[0-9]+' $L/mutter.log |
 XA=$(ls -t $XDG_RUNTIME_DIR/.mutter-Xwaylandauth.* 2>/dev/null | head -1)   # the newest: old sessions leave theirs behind
 has() { case " $APPS " in *" $1 "*) return 0 ;; esac; return 1; }
 # CPU of one player (tag) from 5 s after its start to the end of the clip; only for clips of 15 s or more
-cpuw() { rm -f $L/cpu-$1; [ $SECS -ge 15 ] && { python3 -I $W/cpu.py $1 5 $SECS > $L/cpu-$1 2>&1 & }; return 0; }
+# CPU window from 5 s after the video starts ($2 s after the player, default 0) to the end of the clip, at most SECS
+cpuw() { local o=${2:-0} e=$SECS d; rm -f $L/cpu-$1; d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $W/big/${1#*-} 2>/dev/null); d=${d%.*}; [ -n "$d" ] && [ "$d" -lt $e ] && e=$d
+  [ $e -ge 15 ] && { python3 -I $W/cpu.py $1 $((o+5)) $((o+e)) > $L/cpu-$1 2>&1 & }; return 0; }
 
 for f in $CLIPS; do
   [ $GSTHW = 0 ] && export GST_PLUGIN_FEATURE_RANK=v4l2h264dec:0,v4l2h265dec:0,v4l2vp9dec:0,v4l2vp8dec:0,v4l2av1dec:0
@@ -368,10 +452,10 @@ user_pref("network.connectivity-service.enabled", false);
 user_pref("media.autoplay.default", 0);
 EOP
   [ $FFHW = 0 ] && echo 'user_pref("media.hardware-video-decoding.enabled", false);' >> "$P/user.js"
-  cpuw ff-$f
-  O6N_CPU=ff-$f MOZ_LOG="timestamp,FFmpegVideo:5,Dmabuf:4" MOZ_LOG_FILE=$L/ff-$f timeout -k 5 $((SECS+26)) firefox -no-remote -profile "$P" "http://127.0.0.1:$PORT/play?f=$f" > $L/ff-$f.err 2>&1 &
+  cpuw ff-$f $FFWAIT
+  O6N_CPU=ff-$f MOZ_LOG="timestamp,FFmpegVideo:5,Dmabuf:4" MOZ_LOG_FILE=$L/ff-$f timeout -k 5 $((SECS+26+FFWAIT)) firefox -no-remote -profile "$P" "http://127.0.0.1:$PORT/play?f=$f&wait=$FFWAIT" > $L/ff-$f.err 2>&1 &
   F=$!
-  for i in $(seq $(((SECS+24)*5))); do [ -s $L/result-$f ] && break; kill -0 $F 2>/dev/null || break; sleep 0.2; done
+  for i in $(seq $(((SECS+24+FFWAIT)*5))); do [ -s $L/result-$f ] && break; kill -0 $F 2>/dev/null || break; sleep 0.2; done
   sleep 0.5; kill $F 2>/dev/null; wait $F 2>/dev/null
 done
 rm -rf $W/home/prof-big

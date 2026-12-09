@@ -33,8 +33,8 @@ PATCHES=(
 	"${FILESDIR}"/${P}-p010-default.patch
 	# NV12, NV21, YU12 and P010 as one buffer, as V4L2 defines them (colours in Firefox)
 	"${FILESDIR}"/${P}-single-buffer-formats.patch
-	# line length the GPU can import (all video widths in Firefox)
-	"${FILESDIR}"/${P}-stride-64.patch
+	# dqbuf: compare vb->memory, not vb->type (from CIX's kernel 6.6 line)
+	"${FILESDIR}"/${P}-dqbuf-memory.patch
 	# VP8 up to 4096x4096, as the hardware can
 	"${FILESDIR}"/${P}-vp8-4096.patch
 	# wake a poll() that started before STREAMON (Chromium: HEVC sometimes didn't start)

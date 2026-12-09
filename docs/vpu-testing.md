@@ -89,10 +89,17 @@ They are in `tests/tools/`, apart from the film test, which uses the app test of
 
 ```bash
 bash tests/vpu-test-film-prep.sh
-PRESET="film-hevc.mp4 film-av1.webm film-vp9.webm film-hevc-1440.mp4 film-av1-1440.webm film-vp9-1440.webm" FPS=60 SECS=30 bash tests/vpu-test-apps-big.sh
+PRESET="film-h264-k.mp4 film-hevc.mp4 film-hevc10.mp4 film-vp9.webm film-av1.webm film-h264-1440.mp4 film-hevc-1440.mp4 film-hevc10-1440.mp4 film-vp9-1440.webm film-av1-1440.webm" FPS=60 SECS=30 GSK=default bash tests/vpu-test-apps-big.sh
 ```
 
-With clips of 15 s or more every player reports its CPU from 5 s after its start to the end of the clip, in percent of one core: all its processes, and the compositor apart. The same command with `CRHW=0 FFHW=0 VLCHW=0 GSTHW=0` gives the software numbers.
+With clips of 15 s or more every player reports its CPU from 5 s after the film starts to the end of the clip, in percent of one core: all its processes, and the compositor apart. The same command with `CRHW=0 FFHW=0 VLCHW=0 GSTHW=0` gives the software numbers.
+
+How the CPU is measured:
+
+- **`perf stat`** counts the CPU time of the player's processes, of the compositor and of the whole board, apart for the big cores (Cortex-A720) and the small ones (Cortex-A520), with cycles, instructions and the clock speed. It needs `perf` (`dev-util/perf`) and `kernel.perf_event_paranoid` at 0: for one session `sudo sysctl kernel.perf_event_paranoid=0`, for good a line `kernel.perf_event_paranoid = 0` in a file in `/etc/sysctl.d/`; without them the test reports the CPU time from `/proc` only. The counters run with `--no-scale`: a counter for one core type only counts while the process is on that type, so scaling it up would invent work.
+- **No pinning to cores.** During playback the board stays at 1.1–1.5 GHz on the big cores and the small ones stay idle, so the scheduler doesn't change the result.
+- **Firefox shows the page 60 s before the film starts** (`FFWAIT`, default 60). Each run uses a new profile, and its first-start work stalls the screen about 3, 22 and 30 s after the start. Without the wait that counts as lost pictures and CPU of the player.
+- **Three rounds** with the VPU and three in software, alternating, on an idle board; the results are the median. The rounds differ by 1–3 points. A full round of 4 players and 10 films takes about 37 minutes.
 
 **Five videos at once in Firefox:** does it crash? The last lines say how often, with a backtrace if there is a core dump.
 
@@ -105,6 +112,15 @@ RUNS=5 FILES="all/h264-nob.mp4 all/vp8.webm all/vp9.webm all/av1.webm all/vp9.we
 ```bash
 gcc -O2 -o /tmp/v4l2dec-test tests/tools/v4l2dec-test.c $(pkg-config --cflags --libs libavformat libavcodec libavutil)
 /tmp/v4l2dec-test ~/vpu-test/all/vp9.webm drm
+```
+
+**Line length (stride):** does the decoder keep a `bytesperline` the application asks for, also after the resolution change, and does the VPU really write the picture with it? The tool talks to the driver directly and compares the first frame with ffmpeg's software decoder. `0` asks for nothing, so it shows the driver's own choice.
+
+```bash
+gcc -O2 -o /tmp/v4l2-stride-test tests/tools/v4l2-stride-test.c $(pkg-config --cflags --libs libavformat libavcodec libavutil)
+ffmpeg -f lavfi -i testsrc2=s=854x480:r=30 -frames:v 30 -c:v libx265 -preset ultrafast -x265-params log-level=none:bframes=0 -pix_fmt yuv420p /tmp/hevc-854x480.hevc
+/tmp/v4l2-stride-test /tmp/hevc-854x480.hevc 0
+/tmp/v4l2-stride-test /tmp/hevc-854x480.hevc 1024
 ```
 
 ## Players without a screen
@@ -188,6 +204,9 @@ The last row matters as much as the others: **a decoder must refuse what it can'
 | VLC had **no window** | "0 late pictures", a perfect result for a player that showed nothing | count the pictures shown, and report a missing output |
 | A harmless message was taken for an **error** | "Firefox shows no AV1" | look the message up in the source code |
 | Only **one kind of file** was tested | H.264 looked fine in VLC until an MP4 without B-frames came | use the list above |
+| The CPU window **started too late** | a player at half its real CPU, and Firefox not measured at all | check that the window covers the whole film (start, end) |
+| `perf` **scaled** the counters of one core type | work on the small cores that never ran | `perf stat --no-scale` |
+| Firefox started the film **right after its own start** | 37–70 lost pictures and 66–76% CPU with the VPU, from the new profile | start the film 60 s later (`FFWAIT`) |
 | **Two jobs ran at once** | lost pictures in every player | the large player test and the film script share a lock; repeat the test on an idle computer |
 | The encoder ignored the **bitrate** | quality too good to be true | print the file size next to the dB value |
 

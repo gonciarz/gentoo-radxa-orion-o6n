@@ -1,0 +1,23 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] mvx: compare vb->memory, not vb->type, in dqbuf
+
+mvx_v4l2_vidioc_dqbuf() compared vb->type with the V4L2_MEMORY_* values when
+it adds the data offset of single-planar buffers. Compare vb->memory, as CIX
+did in its kernel 6.6 line (p1_v3.0.0, 523663b).
+
+Original author: CIX, commit 523663b ("2026Q3 RC2.3") on
+https://github.com/cixtech/cix_opensource__vpu_driver/tree/cix_p1_k6.6_master
+---
+diff --git a/driver/if/v4l2/mvx_v4l2_vidioc.c b/driver/if/v4l2/mvx_v4l2_vidioc.c
+index 37f9d72..86d312f 100755
+--- a/driver/if/v4l2/mvx_v4l2_vidioc.c
++++ b/driver/if/v4l2/mvx_v4l2_vidioc.c
+@@ -2053,7 +2053,7 @@ int mvx_v4l2_vidioc_dqbuf(struct file *file,
+     if (V4L2_TYPE_IS_MULTIPLANAR(vb->type) == false) {
+         b->bytesused -= vb->planes[0].data_offset;
+ 
+-        switch (vb->type) {
++        switch (vb->memory) {
+         case V4L2_MEMORY_MMAP:
+             b->m.offset += vb->planes[0].data_offset;
+             break;

@@ -2,6 +2,25 @@
 
 For Gentoo on arm64, as root. Tested on a Radxa Orion O6N with kernel 7.3.6.
 
+## What the driver patches fix
+
+The overlay's VPU driver carries eight patches. Without them:
+
+| Patch | What goes wrong without it | Reported |
+|---|---|---|
+| `linux-7.3-string` | the driver doesn't build on Linux 7.3 | [pull request 10](https://github.com/cixtech/cix_opensource__vpu_driver/pull/10) |
+| `try-fmt-size` | before the video size is known, the driver answers a format check with 0x0, so ffmpeg finds no usable format and doesn't use the VPU | [issue 11](https://github.com/cixtech/cix_opensource__vpu_driver/issues/11) |
+| `single-buffer-formats` | `NV12`, `NV21`, `YU12` and `P010` come as two or three buffers instead of one; Firefox shows wrong colours | [issue 12](https://github.com/cixtech/cix_opensource__vpu_driver/issues/12) |
+| `p010-default` | for 10-bit video the driver picks its own format `M010`, which GStreamer can't use; Showtime plays no 10-bit video | [issue 12](https://github.com/cixtech/cix_opensource__vpu_driver/issues/12) |
+| `vp8-4096` | the driver offers VP8 only up to 2048x2048, although the VPU decodes 4096x4096 | [issue 5](https://github.com/cixtech/cix_opensource__vpu_driver/issues/5) |
+| `buffer-limit` | 8K 10-bit fails: the driver grants more decoded pictures than fit into the VPU's memory | [issue 14](https://github.com/cixtech/cix_opensource__vpu_driver/issues/14) |
+| `poll-wakeup` | Chromium sometimes doesn't start an HEVC video: a wait that begins before decoding starts is never woken | [issue 15](https://github.com/cixtech/cix_opensource__vpu_driver/issues/15) |
+| `dqbuf-memory` | a check compares the wrong field when a decoded picture is handed back; CIX's own fix from their kernel 6.6 line | [issue 4](https://github.com/cixtech/cix_opensource__vpu_driver/issues/4) |
+
+`try-fmt-size` and `p010-default` could also be solved in ffmpeg and GStreamer. Decoded lines are aligned to 16 bytes, and the GPU needs 64 when a program imports a picture as two planes, as Firefox and mpv do; on CIX's advice ([issue 13](https://github.com/cixtech/cix_opensource__vpu_driver/issues/13)) ffmpeg's `stride-align` patch asks the driver for 64, so the driver needs no patch for that.
+
+The ffmpeg patches in step 4 change the V4L2 code from Raspberry Pi's ffmpeg, which Gentoo adds with `USE=soc`; upstream ffmpeg has older V4L2 code, which they don't fit.
+
 ## 1. Kernel
 
 The VPU driver is a separate module, but it needs a kernel that supports the CIX P1. The tested kernel is 7.3.6 with the patches from [cix-linux-main](https://github.com/cixtech/cix-linux-main), started through ACPI; [system-kernel.md](system-kernel.md) shows how to build it.
@@ -68,7 +87,7 @@ mkdir -p /etc/portage/{env,package.env,package.use,package.mask,package.unmask,p
 
 ### ffmpeg
 
-10 patches for version 8.1 with `USE=soc`. **AV1 needs kernel headers 7.0 or newer:** with older ones ffmpeg builds without `av1_v4l2m2m` and says nothing about it.
+11 patches for version 8.1 with `USE=soc`. `stride-align` asks the VPU for picture lines aligned to 64 bytes, which Mesa's Mali driver needs when a program imports the two planes of a picture separately, as Firefox and mpv do; without it they can't show videos 426, 480, 608 or 854 wide from the VPU. The decoder option `stride_align` changes the value (0 = the driver's choice). **AV1 needs kernel headers 7.0 or newer:** with older ones ffmpeg builds without `av1_v4l2m2m` and says nothing about it.
 
 ```bash
 echo 'sys-kernel/linux-headers ~arm64' > /etc/portage/package.accept_keywords/linux-headers

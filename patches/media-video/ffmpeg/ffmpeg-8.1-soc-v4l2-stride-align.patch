@@ -1,0 +1,140 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] v4l2_m2m_dec: ask for decoded lines aligned to 64 bytes (stride_align)
+
+Applies on top of Gentoo's ffmpeg-soc-8.1.patch (USE=soc).
+
+The decoder never set bytesperline on the CAPTURE queue, so frames came with
+whatever line length the driver chose. Many applications import NV12 and
+P010 frames as two images, R8 + GR88 (Firefox, mpv, Kodi, GNOME's
+compositor), and Mali v7 and later need 64-byte aligned lines for that
+(Mesa panfrost: "WSI pitch not properly aligned", EGL_BAD_ALLOC). With a
+driver that aligns to 16, Firefox decoded widths like 426, 480, 608 and 854
+in software.
+
+Ask for lines aligned to stride_align bytes (default 64, 0 = the driver's
+choice) before every CAPTURE S_FMT and again after a resolution change, once
+the old buffers are released. V4L2 lets the driver give more or ignore the
+request; the stride it returns is the one used, so nothing changes with a
+driver that ignores it.
+
+Tested with the CIX P1 VPU driver, which keeps the requested stride through
+the resolution change (tests/tools/v4l2-stride-test.c).
+---
+--- a/libavcodec/v4l2_context.c
++++ b/libavcodec/v4l2_context.c
+@@ -29,6 +29,7 @@
+ #include <poll.h>
+ #include "libavutil/mem.h"
+ #include "libavutil/avassert.h"
++#include "libavutil/imgutils.h"
+ #include "libavutil/pixdesc.h"
+ #include "libavcodec/avcodec.h"
+ #include "decode.h"
+@@ -309,6 +310,45 @@ static int get_default_selection(V4L2Context * const ctx, struct v4l2_rect *r)
+     return 0;
+ }
+ 
++/*
++ * Ask for decoded lines aligned to stride_align bytes. The driver may give
++ * more or ignore it; the stride it returns is the one used. GPUs that import
++ * the planes of NV12 or P010 as separate images (R8 + GR88, as Firefox, mpv
++ * and GNOME's compositor do) need more than many decoders give: Mali v7 and
++ * later need 64 bytes. Returns 1 if bytesperline was set.
++ */
++static int v4l2_align_capture_stride(V4L2Context * const ctx)
++{
++    const V4L2m2mContext * const s = ctx_to_m2mctx(ctx);
++    const unsigned int align = s->stride_align;
++    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(ctx->av_pix_fmt);
++    int linesize[4];
++    unsigned int width, n, i;
++
++    if (!align || V4L2_TYPE_IS_OUTPUT(ctx->type) || ctx->av_codec_id != AV_CODEC_ID_RAWVIDEO || !desc)
++        return 0;
++
++    width = V4L2_TYPE_IS_MULTIPLANAR(ctx->type) ? ctx->format.fmt.pix_mp.width : ctx->format.fmt.pix.width;
++    if (!width || av_image_fill_linesizes(linesize, ctx->av_pix_fmt, width) < 0)
++        return 0;
++
++    if (!V4L2_TYPE_IS_MULTIPLANAR(ctx->type) || ctx->format.fmt.pix_mp.num_planes <= 1) {
++        /* one buffer: the chroma lines of 3-plane formats are luma / 2 */
++        unsigned int a = av_pix_fmt_count_planes(ctx->av_pix_fmt) > 2 ? align << desc->log2_chroma_w : align;
++        unsigned int bpl = (linesize[0] + a - 1) / a * a;
++        if (V4L2_TYPE_IS_MULTIPLANAR(ctx->type))
++            ctx->format.fmt.pix_mp.plane_fmt[0].bytesperline = bpl;
++        else
++            ctx->format.fmt.pix.bytesperline = bpl;
++        return 1;
++    }
++
++    n = FFMIN(ctx->format.fmt.pix_mp.num_planes, 4);
++    for (i = 0; i < n; i++)
++        ctx->format.fmt.pix_mp.plane_fmt[i].bytesperline = (linesize[i] + align - 1) / align * align;
++    return 1;
++}
++
+ static int do_source_change(V4L2m2mContext * const s)
+ {
+     AVCodecContext *const avctx = s->avctx;
+@@ -384,6 +424,12 @@ static int do_source_change(V4L2m2mContext * const s)
+             ff_v4l2_format_v4l2_to_avfmt(ff_v4l2_get_format_pixelformat(&s->capture.format), AV_CODEC_ID_RAWVIDEO);
+         avctx->pix_fmt = s->output_drm ? AV_PIX_FMT_DRM_PRIME : s->capture.av_pix_fmt;
+         avctx->sw_pix_fmt = s->capture.av_pix_fmt;
++
++        /* The buffers are released: the stride can be asked for again. */
++        if (v4l2_align_capture_stride(&s->capture) &&
++            ioctl(s->fd, VIDIOC_S_FMT, &s->capture.format))
++            av_log(avctx, AV_LOG_WARNING, "capture S_FMT with aligned stride failed: %s\n",
++                   av_err2str(AVERROR(errno)));
+     }
+ 
+     ret = ff_v4l2_context_set_status(&s->capture, VIDIOC_STREAMON);
+@@ -1153,6 +1199,7 @@ int ff_v4l2_context_set_format(V4L2Context* ctx)
+ {
+     int ret;
+ 
++    v4l2_align_capture_stride(ctx);
+     ret = ioctl(ctx_to_m2mctx(ctx)->fd, VIDIOC_S_FMT, &ctx->format);
+     if (ret != 0)
+         return ret;
+--- a/libavcodec/v4l2_m2m.c
++++ b/libavcodec/v4l2_m2m.c
+@@ -403,6 +403,7 @@ int ff_v4l2_m2m_create_context(V4L2m2mPriv *priv, V4L2m2mContext **s)
+ 
+     /* populate it */
+     priv->context->capture.num_buffers = priv->num_capture_buffers;
++    priv->context->stride_align = priv->stride_align;
+     priv->context->output.num_buffers  = priv->num_output_buffers;
+     priv->context->self_ref = priv->context;
+     priv->context->fd = -1;
+--- a/libavcodec/v4l2_m2m.h
++++ b/libavcodec/v4l2_m2m.h
+@@ -125,6 +125,9 @@ typedef struct V4L2m2mContext {
+     /* Quirks */
+     unsigned int quirks;
+ 
++    /* Decoder: align the bytesperline of CAPTURE frames to this (0 = driver's choice) */
++    int stride_align;
++
+     struct dmabufs_ctl * db_ctl;
+ } V4L2m2mContext;
+ 
+@@ -132,6 +135,7 @@ typedef struct V4L2m2mPriv {
+     AVClass *class;
+ 
+     V4L2m2mContext *context;   ///< RefStruct reference
++    int stride_align;          ///< decoder: bytesperline alignment of CAPTURE frames
+ 
+     int num_output_buffers;
+     int num_capture_buffers;
+--- a/libavcodec/v4l2_m2m_dec.c
++++ b/libavcodec/v4l2_m2m_dec.c
+@@ -1403,6 +1403,8 @@ static const AVOption options[] = {
+         OFFSET(num_capture_buffers), AV_OPT_TYPE_INT, {.i64 = 20}, 2, INT_MAX, FLAGS },
+     { "pixel_format", "Pixel format to be used by the decoder", OFFSET(pix_fmt), AV_OPT_TYPE_PIXEL_FMT, {.i64 = AV_PIX_FMT_NONE}, AV_PIX_FMT_NONE, AV_PIX_FMT_NB, FLAGS },
+     { "dmabuf_alloc", "Dmabuf alloc method", OFFSET(dmabuf_alloc), AV_OPT_TYPE_STRING, {.str = NULL}, 0, 0, FLAGS },
++    { "stride_align", "Ask the driver for decoded lines aligned to this many bytes (0 = the driver's choice)",
++        OFFSET(stride_align), AV_OPT_TYPE_INT, {.i64 = 64}, 0, 4096, FLAGS },
+     { NULL},
+ };
+ 
