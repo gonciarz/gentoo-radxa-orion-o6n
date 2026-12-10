@@ -24,11 +24,13 @@ export SIZES="${SIZES:-2560x1440 3840x2160 7680x4320}" CODECS="${CODECS:-h264 he
 # from 5 s after its start to the end of the clip: all its processes, and the compositor (mutter, Xwayland) apart.
 # Chromium also saves the last picture of every clip in /tmp/o6n-fftest/pics; after a run with CRHW=0 and one
 # with CRHW=1 the two are compared. CRFLAGS: more start options for Chromium
-# FFWAIT: seconds Firefox shows the page before the video starts (default 60: a fresh profile's first-start work
-# stalls the screen about 3, 22 and 30 s after the start and drops pictures)
+# Firefox runs with a copy of a used profile ($W/home/ff-template), made once by a 90 s start and made again after
+# 20 h or a Firefox update: a new profile's first-start work (the update timers' first pass, the jobs 20 s after the
+# start) stalls the screen and drops pictures. FFWAIT: seconds Firefox shows the page before the video starts
+# (default 5, past its startup work). FFNEW=1: a new profile for every clip instead (then use FFWAIT=60)
 # GDBG: GStreamer debug categories for Showtime; GSK: GTK renderer for Showtime (ngl, vulkan; default: leave GSK_RENDERER unset)
 export CRHW=${CRHW:-1} CRFLAGS="${CRFLAGS:-}" CHROMIUM="${CHROMIUM:-$(command -v ungoogled-chromium-beta ungoogled-chromium chromium chromium-browser | head -1)}"
-export FFHW=${FFHW:-1} VLCHW=${VLCHW:-1} GSTHW=${GSTHW:-1} GDBG="${GDBG:-GST_ELEMENT_FACTORY:4,basesink:5}" GSK=${GSK:-ngl} FFWAIT=${FFWAIT:-60} PORT=18472 APPS="${APPS:-showtime vlc firefox${CHROMIUM:+ chromium}}"
+export FFHW=${FFHW:-1} VLCHW=${VLCHW:-1} GSTHW=${GSTHW:-1} GDBG="${GDBG:-GST_ELEMENT_FACTORY:4,basesink:5}" GSK=${GSK:-ngl} FFWAIT=${FFWAIT:-5} FFNEW=${FFNEW:-0} PORT=18472 APPS="${APPS:-showtime vlc firefox${CHROMIUM:+ chromium}}"
 mkdir -p $W/{run,home,big,logs-big,pics}; chmod 700 $W/run; rm -f $W/logs-big/* $W/run/.mutter-Xwaylandauth.*
 
 # PRESET="file file ...": play these existing files in $W/big instead of making clips
@@ -429,18 +431,8 @@ has() { case " $APPS " in *" $1 "*) return 0 ;; esac; return 1; }
 cpuw() { local o=${2:-0} e=$SECS d; rm -f $L/cpu-$1; d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $W/big/${1#*-} 2>/dev/null); d=${d%.*}; [ -n "$d" ] && [ "$d" -lt $e ] && e=$d
   [ $e -ge 15 ] && { python3 -I $W/cpu.py $1 $((o+5)) $((o+e)) > $L/cpu-$1 2>&1 & }; return 0; }
 
-for f in $CLIPS; do
-  [ $GSTHW = 0 ] && export GST_PLUGIN_FEATURE_RANK=v4l2h264dec:0,v4l2h265dec:0,v4l2vp9dec:0,v4l2vp8dec:0,v4l2av1dec:0
-  gskenv="GSK_RENDERER=$GSK"; [ "$GSK" = default ] && gskenv="-u GSK_RENDERER"
-  has showtime && cpuw showtime-$f && O6N_CPU=showtime-$f GST_DEBUG_NO_COLOR=1 GST_DEBUG="$GDBG" GST_DEBUG_FILE=$L/showtime-$f.gst \
-    env $gskenv timeout -k 5 $((SECS+6)) showtime $W/big/$f > $L/showtime-$f.err 2>&1
-  # the clip stops on its last picture, then VLC is asked for its own counters
-  has vlc && { cpuw vlc-$f; (sleep $((SECS+4)); echo stats; sleep 1; echo quit) | O6N_CPU=vlc-$f DISPLAY=$X XAUTHORITY=$XA timeout -k 5 $((SECS+14)) \
-    vlc -I rc --rc-fake-tty -A dummy --no-audio --no-osd --no-video-title-show --play-and-pause -vv $([ $VLCHW = 0 ] && echo --avcodec-hw=none) $W/big/$f > $L/vlc-$f.log 2>&1; echo "exit $?" >> $L/vlc-$f.log; }
-  has chromium && { cpuw cr-$f; O6N_CPU=cr-$f timeout -k 5 $((SECS+60)) python3 -I $W/chromium.py $f > $L/cr-$f.txt 2>&1; }
-  has firefox || continue
-  P=$W/home/prof-big; rm -rf "$P"; mkdir -p "$P"
-  cat > "$P/user.js" <<'EOP'
+# Firefox profiles: the test's prefs; a used profile as the template; a fresh copy of it for every clip
+ffprefs() { cat > "$1/user.js" <<'EOP'
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.aboutwelcome.enabled", false);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
@@ -451,6 +443,35 @@ user_pref("network.captive-portal-service.enabled", false);
 user_pref("network.connectivity-service.enabled", false);
 user_pref("media.autoplay.default", 0);
 EOP
+}
+fftemplate() {
+  local T=$W/home/ff-template v; v=$(firefox --version 2>/dev/null)
+  [ -f $T/.o6n-ready ] && [ "$(cat $T/.o6n-ready)" = "$v" ] && [ -n "$(find $T/.o6n-ready -mmin -1200)" ] &&
+    { echo "a copy of the used profile made $(date -r $T/.o6n-ready '+%F %R'), $v" > $L/ff-profile; return 0; }
+  rm -rf $T; mkdir -p $T; ffprefs $T
+  timeout -k 5 90 firefox -no-remote -profile $T about:blank > $L/ff-template.err 2>&1
+  rm -rf $T/lock $T/.parentlock $T/sessionstore.jsonlz4 $T/sessionstore-backups $T/cache2
+  echo "$v" > $T/.o6n-ready
+  echo "a copy of the used profile made now (90 s), $v" > $L/ff-profile
+}
+ffprofile() {
+  rm -rf "$1"
+  if [ $FFNEW = 1 ]; then mkdir -p "$1"; else cp -a $W/home/ff-template "$1"; rm -f "$1/.o6n-ready"; fi
+  ffprefs "$1"
+}
+if has firefox; then [ $FFNEW = 1 ] && echo "a new profile for every clip" > $L/ff-profile || fftemplate; fi
+
+for f in $CLIPS; do
+  [ $GSTHW = 0 ] && export GST_PLUGIN_FEATURE_RANK=v4l2h264dec:0,v4l2h265dec:0,v4l2vp9dec:0,v4l2vp8dec:0,v4l2av1dec:0
+  gskenv="GSK_RENDERER=$GSK"; [ "$GSK" = default ] && gskenv="-u GSK_RENDERER"
+  has showtime && cpuw showtime-$f && O6N_CPU=showtime-$f GST_DEBUG_NO_COLOR=1 GST_DEBUG="$GDBG" GST_DEBUG_FILE=$L/showtime-$f.gst \
+    env $gskenv timeout -k 5 $((SECS+6)) showtime $W/big/$f > $L/showtime-$f.err 2>&1
+  # the clip stops on its last picture, then VLC is asked for its own counters
+  has vlc && { cpuw vlc-$f; (sleep $((SECS+4)); echo stats; sleep 1; echo quit) | O6N_CPU=vlc-$f DISPLAY=$X XAUTHORITY=$XA timeout -k 5 $((SECS+14)) \
+    vlc -I rc --rc-fake-tty -A dummy --no-audio --no-osd --no-video-title-show --play-and-pause -vv $([ $VLCHW = 0 ] && echo --avcodec-hw=none) $W/big/$f > $L/vlc-$f.log 2>&1; echo "exit $?" >> $L/vlc-$f.log; }
+  has chromium && { cpuw cr-$f; O6N_CPU=cr-$f timeout -k 5 $((SECS+60)) python3 -I $W/chromium.py $f > $L/cr-$f.txt 2>&1; }
+  has firefox || continue
+  P=$W/home/prof-big; ffprofile "$P"
   [ $FFHW = 0 ] && echo 'user_pref("media.hardware-video-decoding.enabled", false);' >> "$P/user.js"
   cpuw ff-$f $FFWAIT
   O6N_CPU=ff-$f MOZ_LOG="timestamp,FFmpegVideo:5,Dmabuf:4" MOZ_LOG_FILE=$L/ff-$f timeout -k 5 $((SECS+26+FFWAIT)) firefox -no-remote -profile "$P" "http://127.0.0.1:$PORT/play?f=$f&wait=$FFWAIT" > $L/ff-$f.err 2>&1 &
@@ -474,7 +495,7 @@ done
 [[ " $APPS " == *" vlc "* ]] && echo "== VLC" && for f in $CLIPS; do g=$L/vlc-$f.log
   echo "$f: $(grep -aoE 'trying V4L2 decoder [a-z0-9_]+' $g | awk '{print $4}' | sort -u | tr '\n' ' ')$(grep -aoE 'using video decoder module "[a-z0-9]+"' $g | cut -d'"' -f2 | sort -u | tr '\n' ' ')| output $(grep -aoE 'using vout display module "[a-z0-9_]+"' $g | cut -d'"' -f2 | tail -1) | $(grep -aE 'frames (displayed|lost)|video decoded' $g | tr -s ' |' ' ' | tr '\n' ',') late messages $(grep -acE 'picture is too late|too late to be displayed' $g), output failures $(grep -ac 'video output creation failed' $g), $(tail -1 $g) | $(cat $L/cpu-vlc-$f 2>/dev/null || echo 'CPU –')"
 done
-[[ " $APPS " == *" firefox "* ]] && echo "== Firefox" && for f in $CLIPS; do l=$(ls $L/ff-$f.*moz_log 2>/dev/null)
+[[ " $APPS " == *" firefox "* ]] && echo "== Firefox ($(cat $L/ff-profile 2>/dev/null), the film $FFWAIT s after the page)" && for f in $CLIPS; do l=$(ls $L/ff-$f.*moz_log 2>/dev/null)
   echo "$f: $(cat $l 2>/dev/null | grep -aoE 'V4L2 codec [a-z0-9_]+' | awk '{print $3}' | sort -u | tr '\n' ' ')hw $(cat $l 2>/dev/null | grep -ac 'IsHardwareAccelerated=true') sw $(cat $l 2>/dev/null | grep -ac 'IsHardwareAccelerated=false') | $(cat $L/result-$f 2>/dev/null || echo 'no report') | Mesa errors $(grep -c 'MESA: error' $L/ff-$f.err), crash $(grep -c AbnormalShutdown $L/ff-$f.err) | $(cat $L/cpu-ff-$f 2>/dev/null || echo 'CPU –')"
 done
 [[ " $APPS " == *" chromium "* ]] && echo "== Chromium" && for f in $CLIPS; do a=$W/pics/cr-hw-$f b=$W/pics/cr-sw-$f

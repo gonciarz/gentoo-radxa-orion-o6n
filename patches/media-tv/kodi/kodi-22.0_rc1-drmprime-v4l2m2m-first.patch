@@ -1,0 +1,113 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] VideoPlayer: DRMPRIME: try FFmpeg's V4L2 m2m decoders before the hwaccels
+
+CDVDVideoCodecDRMPRIME takes the first decoder in FFmpeg's list that has a
+DRM PRIME hardware config. FFmpeg lists the native decoders (h264, hevc, vp9,
+av1) before the <codec>_v4l2m2m wrappers. When FFmpeg is built with a V4L2
+request (stateless) hwaccel, as Gentoo's USE=soc and LibreELEC do, the native
+decoders offer DRM PRIME through it and are always taken. On a board with a
+stateful V4L2 decoder only (CIX P1, Amlogic, Raspberry Pi 4 H.264, ...) the
+hwaccel can't start, so Kodi decodes in software: AV1 fails ("send packet
+failed: Function not implemented") and HEVC 10-bit has no usable format.
+
+Try the hardware decoders that give DRM PRIME frames by themselves first
+(AV_CODEC_CAP_HARDWARE with an internal DRM PRIME config: the v4l2m2m
+wrappers). If none can open the stream, for example because there is no
+stateful V4L2 device for the codec, Open() tries again without them, so a
+stateless decoder is still used through the hwaccel, and software comes last
+as before.
+
+Tested on the CIX P1 (Radxa Orion O6N): AV1, VP9, H.264, HEVC and HEVC 10-bit
+now open the v4l2m2m wrappers and reach the GLES renderer as DRM PRIME
+(NV12, P010), at 2-10% of a core.
+---
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
+index ca5ef82..9d40e26 100644
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
+@@ -181,11 +181,39 @@ static const AVCodecHWConfig* FindHWConfig(const AVCodec* codec)
+   return nullptr;
+ }
+ 
+-static const AVCodec* FindDecoder(CDVDStreamInfo& hints)
++// A hardware decoder that hands out DRM PRIME frames by itself, without a device context
++// from Kodi: FFmpeg's V4L2 mem2mem wrappers (<codec>_v4l2m2m, stateful V4L2 decoders).
++static bool IsInternalHwDecoder(const AVCodec* codec)
++{
++  if (!(codec->capabilities & AV_CODEC_CAP_HARDWARE))
++    return false;
++
++  const AVCodecHWConfig* config = FindHWConfig(codec);
++  return config && (config->methods & AV_CODEC_HW_CONFIG_METHOD_INTERNAL);
++}
++
++static const AVCodec* FindDecoder(CDVDStreamInfo& hints, bool skipInternalHw)
+ {
+   const AVCodec* codec = nullptr;
+   void* i = 0;
+ 
++  // FFmpeg lists the native decoders first. With a V4L2 request (stateless) hwaccel they
++  // also offer DRM PRIME, and would be taken even where only a stateful decoder exists, so
++  // they would decode in software. Try the hardware decoders first; Open() comes back here
++  // with skipInternalHw when none of them can open the stream.
++  if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE) && !skipInternalHw)
++    while ((codec = av_codec_iterate(&i)))
++    {
++      if (!av_codec_is_decoder(codec))
++        continue;
++      if (codec->id != hints.codec)
++        continue;
++
++      if (IsInternalHwDecoder(codec))
++        return codec;
++    }
++
++  i = 0;
+   if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE))
+     while ((codec = av_codec_iterate(&i)))
+     {
+@@ -193,6 +221,8 @@ static const AVCodec* FindDecoder(CDVDStreamInfo& hints)
+         continue;
+       if (codec->id != hints.codec)
+         continue;
++      if (skipInternalHw && IsInternalHwDecoder(codec))
++        continue;
+ 
+       const AVCodecHWConfig* config = FindHWConfig(codec);
+       if (config)
+@@ -289,7 +319,7 @@ int CDVDVideoCodecDRMPRIME::GetBuffer(struct AVCodecContext* avctx, AVFrame* fra
+ 
+ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options)
+ {
+-  const AVCodec* pCodec = FindDecoder(hints);
++  const AVCodec* pCodec = FindDecoder(hints, m_skipInternalHw);
+   if (!pCodec)
+   {
+     CLog::Log(LOGDEBUG, "CDVDVideoCodecDRMPRIME::{} - unable to find decoder for codec {}",
+@@ -382,7 +412,14 @@ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& optio
+   if (avcodec_open2(m_pCodecContext, pCodec, nullptr) < 0)
+   {
+     CLog::Log(LOGINFO, "CDVDVideoCodecDRMPRIME::{} - unable to open codec", __FUNCTION__);
++    const bool internalHw = IsInternalHwDecoder(pCodec);
+     avcodec_free_context(&m_pCodecContext);
++    if (internalHw && !m_skipInternalHw)
++    {
++      // e.g. no V4L2 device for this codec: try the hwaccels next, then software
++      m_skipInternalHw = true;
++      return Open(hints, options);
++    }
+     if (hints.codecOptions & CODEC_FORCE_SOFTWARE)
+       return false;
+ 
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
+index 4c78c58..2f5759d 100644
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
+@@ -43,6 +43,7 @@ protected:
+ 
+   std::string m_name;
+   int m_codecControlFlags = 0;
++  bool m_skipInternalHw = false;
+   CDVDStreamInfo m_hints;
+   double m_DAR = 1.0;
+   AVCodecContext* m_pCodecContext = nullptr;

@@ -98,7 +98,7 @@ How the CPU is measured:
 
 - **`perf stat`** counts the CPU time of the player's processes, of the compositor and of the whole board, apart for the big cores (Cortex-A720) and the small ones (Cortex-A520), with cycles, instructions and the clock speed. It needs `perf` (`dev-util/perf`) and `kernel.perf_event_paranoid` at 0: for one session `sudo sysctl kernel.perf_event_paranoid=0`, for good a line `kernel.perf_event_paranoid = 0` in a file in `/etc/sysctl.d/`; without them the test reports the CPU time from `/proc` only. The counters run with `--no-scale`: a counter for one core type only counts while the process is on that type, so scaling it up would invent work.
 - **No pinning to cores.** During playback the board stays at 1.1–1.5 GHz on the big cores and the small ones stay idle, so the scheduler doesn't change the result.
-- **Firefox shows the page 60 s before the film starts** (`FFWAIT`, default 60). Each run uses a new profile, and its first-start work stalls the screen about 3, 22 and 30 s after the start. Without the wait that counts as lost pictures and CPU of the player.
+- **Firefox runs with a copy of a used profile**, and the film starts 5 s after the page (`FFWAIT`). A new profile does first-start work that stalls the screen for up to 170 ms, about 11, 20 and 30 s after the start: the first pass of Firefox's update timers (Remote Settings, add-on updates) and the jobs it runs once nobody has touched the keyboard or mouse for 20 s. On Wayland Firefox takes its vsync on the main thread of its main process, so every such stall costs pictures. The test makes the used profile once with a 90 s start, in `/tmp/o6n-fftest/home/ff-template`, and again after 20 h (the daily jobs would be due again) or after a Firefox update. `FFNEW=1` uses a new profile for every film; then set `FFWAIT=60`.
 - **Three rounds** with the VPU and three in software, alternating, on an idle board; the results are the median. The rounds differ by 1–3 points. A full round of 4 players and 10 films takes about 37 minutes.
 
 **Five videos at once in Firefox:** does it crash? The last lines say how often, with a backtrace if there is a core dump.
@@ -206,7 +206,7 @@ The last row matters as much as the others: **a decoder must refuse what it can'
 | Only **one kind of file** was tested | H.264 looked fine in VLC until an MP4 without B-frames came | use the list above |
 | The CPU window **started too late** | a player at half its real CPU, and Firefox not measured at all | check that the window covers the whole film (start, end) |
 | `perf` **scaled** the counters of one core type | work on the small cores that never ran | `perf stat --no-scale` |
-| Firefox started the film **right after its own start** | 37–70 lost pictures and 66–76% CPU with the VPU, from the new profile | start the film 60 s later (`FFWAIT`) |
+| Firefox started the film **right after its own start** | 37–70 lost pictures and 66–76% CPU with the VPU, from the new profile | use a copy of a used profile (or start the film 60 s later) |
 | **Two jobs ran at once** | lost pictures in every player | the large player test and the film script share a lock; repeat the test on an idle computer |
 | The encoder ignored the **bitrate** | quality too good to be true | print the file size next to the dB value |
 

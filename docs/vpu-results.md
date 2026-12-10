@@ -97,7 +97,7 @@ Of 1802, the median of three runs. Each cell: in software / **with the VPU**. Fi
 
 ## Video widths
 
-The VPU driver aligns picture lines to 16 bytes. Mesa's Mali driver needs 64 when a program imports the two planes of a picture separately. Without ffmpeg's `stride-align` patch, videos 426, 480, 608 or 854 wide failed there: Firefox went on in software after the first picture, and mpv (`hwdec=v4l2m2m`) showed nothing (`Failed to import surface in EGL` for every picture). With it, AV1 and VP9 at eight sizes from 256x144 to 1920x1080 stay on the VPU in Firefox and mpv without an import error. Showtime and VLC don't need it: Showtime showed every picture at these widths, and every picture VLC put out was exact.
+The VPU driver aligns picture lines to 16 bytes. Mesa's Mali driver needs 64 when a program imports the two planes of a picture separately. Without ffmpeg's `stride-align` patch, videos 426, 480, 608 or 854 wide failed there: Firefox went on in software after the first picture, and mpv (`hwdec=v4l2m2m`) showed nothing (`Failed to import surface in EGL` for every picture). With it, AV1 and VP9 at eight sizes from 256x144 to 1920x1080 stay on the VPU in Firefox and mpv without an import error. Showtime, VLC and Chromium don't need it: Showtime showed every picture at these widths, every picture VLC put out was exact, and Chromium, which imports a picture as one image, decoded AV1, VP9, H.264 and HEVC at 480, 608 and 854 wide on the VPU. Chromium plays 426x240 in software in every codec without trying the VPU: it prefers software decoders for videos less than 360 pixels high.
 
 ## Chromium
 

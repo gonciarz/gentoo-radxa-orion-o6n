@@ -83,6 +83,12 @@ EOF
 echo 'www-client/firefox notmpfs.conf' > package.env/firefox     # too big for the tmpfs (system.md §2)
 
 emerge --ask --verbose media-video/vlc www-client/firefox:rapid
-# Firefox: without this it crashes at startup on arm64 (its heap checker PHC and GCC 16's unwinder)
-echo 'pref("memory.phc.enabled", false);' > /usr/lib64/firefox/defaults/pref/local-settings.js
+# Firefox: the first line stops a crash at startup on arm64 (its heap checker PHC and GCC 16's unwinder);
+# the second queues 30 instead of 10 pictures when Firefox decodes in software, so short slow
+# moments of the decoder lose no pictures (VP9 4K: about 70 of 1802 lost before, 12 after).
+# Video from the VPU uses its own queue and is not changed.
+cat > /usr/lib64/firefox/defaults/pref/local-settings.js <<'EOF'
+pref("memory.phc.enabled", false);
+pref("media.video-queue.default-size", 30);
+EOF
 ```
