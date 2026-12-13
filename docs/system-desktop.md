@@ -32,6 +32,34 @@ emerge --ask --verbose '>=gnome-base/gnome-light-50' gnome-base/gdm gui-apps/gno
 
 Is the GPU used? In a terminal in GNOME, `eglinfo -B` must name the Mali-G720; `llvmpipe` would mean drawing on the CPU.
 
+### Sound through HDMI and DisplayPort
+
+The board has no headphone jack; sound goes out through the HDMI and DisplayPort sockets (ALSA card `cix_sky1`, device 1 = HDMI, device 2 = DisplayPort). The kernel needs nothing extra; three pieces make it work:
+
+- an ALSA profile, so PipeWire offers one output per socket and picks the one with a monitor (without it, PipeWire plays to an output with no socket);
+- a WirePlumber rule against stuttering, as your user: without it, programs with small buffers (games, calls) stutter; video players get by;
+- optional: PipeWire as ALSA's default, for programs that use ALSA directly (browsers, GNOME and players talk to PipeWire anyway).
+
+```bash
+R=$(portageq get_repo_path / o6n)
+mkdir -p /etc/portage/patches/media-libs/alsa-ucm-conf
+cp $R/patches/media-libs/alsa-ucm-conf/*.patch /etc/portage/patches/media-libs/alsa-ucm-conf/
+emerge --oneshot media-libs/alsa-ucm-conf
+
+# optional: ALSA programs through PipeWire
+mkdir -p /etc/alsa/conf.d
+ln -s /usr/share/alsa/alsa.conf.d/50-pipewire.conf /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf /etc/alsa/conf.d/
+```
+
+As your user, not as root:
+
+```bash
+mkdir -p ~/.config/wireplumber/wireplumber.conf.d
+cp "$(portageq get_repo_path / o6n)"/wireplumber/51-o6n-dp-audio.conf ~/.config/wireplumber/wireplumber.conf.d/
+```
+
+Log out and in again (or restart WirePlumber and PipeWire). Check: `aplay -L` lists `default … (currently PipeWire Media Server)`, and GNOME's Sound settings show "HDMI/DP 2" (HDMI) or "HDMI/DP 3" (DisplayPort) for the connected monitor.
+
 ## 2. Video with the VPU
 
 The VPU driver is part of the system ([system.md §6](system.md#6-vpu)); the players need patches to use it. Build them with the patches from the start: first the [ffmpeg](vpu-setup.md#ffmpeg) and [GStreamer](vpu-setup.md#gstreamer) steps of vpu-setup.md (after its `mkdir` lines in [step 4](vpu-setup.md#4-patch-the-programs)) and the `cp` line of its [Showtime](vpu-setup.md#showtime) step, then:

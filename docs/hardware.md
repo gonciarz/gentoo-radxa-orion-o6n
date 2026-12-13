@@ -6,11 +6,11 @@ Checked in December 2026 on one board: kernel 7.3.6 with CIX's patches, Mesa 26.
 |---|---|---|---|---|
 | CPU | 8× Cortex-A720 (2.2 to 2.6 GHz), 4× Cortex-A520 (1.8 GHz) | cpufreq `schedutil` | yes | ✅ |
 | GPU | Arm Mali-G720-Immortalis MC10 | kernel Panthor; Mesa Panfrost (OpenGL 3.1, OpenGL ES 3.1) and PanVK (Vulkan 1.4) | drivers yes, firmware closed (in `linux-firmware`) | ✅ GNOME, OpenGL, Vulkan; Mesa calls its Vulkan driver "not conformant" |
-| HDMI | 1 socket, HDMI 2.0, up to 4K at 60 Hz, no CEC ([Radxa](https://docs.radxa.com/en/orion/o6n/hardware-use/hardware-info), [product brief](https://dl.radxa.com/orion/o6n/docs/radxa_orion_o6n_product_brief_en.pdf)) | CIX `linlondp` and `trilin-dptx`, from CIX's patches, not in mainline Linux | yes | ✅; Linux calls this output `DP-…`, too |
-| DisplayPort | 1 socket, DisplayPort 1.4 with MST, up to 4K at 120 Hz (Radxa) | the same as HDMI | yes | ❓ not tested |
+| HDMI | 1 socket, HDMI 2.0, up to 4K at 60 Hz, no CEC ([Radxa](https://docs.radxa.com/en/orion/o6n/hardware-use/hardware-info), [product brief](https://dl.radxa.com/orion/o6n/docs/radxa_orion_o6n_product_brief_en.pdf)) | CIX `linlondp` and `trilin-dptx`, from CIX's patches, not in mainline Linux | yes | ✅ 2560x1440; a DisplayPort-to-HDMI chip (RA620) behind the chip's display output 1, so Linux calls it `DP-2` |
+| DisplayPort | 1 socket, DisplayPort 1.4 with MST, up to 4K at 120 Hz (Radxa) | the same as HDMI | yes | ✅ 2560x1440, also together with HDMI; Linux calls it `DP-3`; MST not tested |
 | Video unit (VPU) | Arm China Linlon, 4 cores | CIX's `amvx`, [packaged here](vpu-setup.md) | driver GPL, firmware closed | ✅ decoding and encoding up to 8K ([results](vpu-results.md)) |
 | NPU | Arm China Zhouyi V3, 3 cores | `aipu`, packaged here (`sci-ml/cix-npu-driver`) | driver GPL; parts of the libraries and the compiler closed | 🔄 small jobs run through tinygrad; no real model yet |
-| Sound | 3 digital outputs, through the display sockets; the board has no headphone jack | ASoC `cix_sky1` | yes | ❓ found by PipeWire, but never heard: that needs a screen or receiver that plays sound from HDMI or DisplayPort. Sound over Bluetooth works |
+| Sound | 3 digital outputs, through the display sockets; the board has no headphone jack | ASoC `cix_sky1` | yes | ✅ HDMI and DisplayPort, with an ALSA profile ([setup](system-desktop.md#sound-through-hdmi-and-displayport)); Bluetooth works |
 | Network | 2× Realtek RTL8125 (2.5 Gbit/s) | `r8169` | yes | ✅ one port tested at 1 Gbit/s |
 | NVMe | 2 M.2 M Key slots, PCIe 4.0 x4 | `sky1-pcie`, `nvme` | yes | ✅ one slot, also starting from a drive with 4096-byte blocks (firmware 1.3.2, GRUB); ❓ the other not tested |
 | Wi-Fi, Bluetooth | not on the board; tested with an Intel AX210 in the E Key slot | `iwlmvm`, `btusb` | drivers yes, firmware closed | ✅ Bluetooth headset with microphone; Wi-Fi found, connection not tested |

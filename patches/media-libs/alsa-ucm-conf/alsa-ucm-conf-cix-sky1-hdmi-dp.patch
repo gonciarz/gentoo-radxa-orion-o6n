@@ -1,0 +1,113 @@
+ucm2: add a profile for the CIX Sky1 HDMI/DP sound card (cix_sky1)
+
+Without a profile PipeWire offers only a generic "Stereo" output on PCM 0,
+which on the Radxa Orion O6N is a display output with no socket, so nothing
+plays. This profile makes one output per HDMI/DP port and uses the card's
+jack controls, so PipeWire picks the port with a monitor attached.
+
+Taken from Armbian (armbian/build PR 11165,
+packages/bsp/cix-p1/usr/share/alsa/ucm2/conf.d/cix_sky1/), with a comment
+about the O6N's ports added.
+
+diff -Nru a/ucm2/conf.d/cix_sky1/cix_sky1.conf b/ucm2/conf.d/cix_sky1/cix_sky1.conf
+--- a/ucm2/conf.d/cix_sky1/cix_sky1.conf	1970-01-01 01:00:00.000000000 +0100
++++ b/ucm2/conf.d/cix_sky1/cix_sky1.conf	2026-12-11 01:08:25.691066283 +0100
+@@ -0,0 +1,6 @@
++Syntax 4
++
++SectionUseCase."HiFi" {
++	File "/conf.d/cix_sky1/HiFi.conf"
++	Comment "HDMI/DP audio"
++}
+diff -Nru a/ucm2/conf.d/cix_sky1/HiFi.conf b/ucm2/conf.d/cix_sky1/HiFi.conf
+--- a/ucm2/conf.d/cix_sky1/HiFi.conf	1970-01-01 01:00:00.000000000 +0100
++++ b/ucm2/conf.d/cix_sky1/HiFi.conf	2026-12-11 01:08:25.746451245 +0100
+@@ -0,0 +1,88 @@
++# CIX Sky1 (CD8180/CD8160) HDMI/DP audio. Boards expose different outputs,
++# so each device exists only when its jack control exists. The jack control
++# tells PipeWire which output has a monitor attached.
++# Radxa Orion O6N: pcm=1 is the HDMI socket, pcm=2 the DisplayPort socket.
++# From Armbian (packages/bsp/cix-p1, armbian/build PR 11165).
++
++SectionVerb {
++	EnableSequence []
++	DisableSequence []
++	Value {
++		TQ "HiFi"
++	}
++}
++
++If.hdmi0 {
++	Condition {
++		Type ControlExists
++		Control "iface=CARD,name='HDMI/DP,pcm=0 Jack'"
++	}
++	True.SectionDevice."HDMI1" {
++		Comment "HDMI/DP 1"
++		Value {
++			PlaybackPriority 1100
++			PlaybackPCM "hw:${CardId},0"
++			JackControl "HDMI/DP,pcm=0 Jack"
++		}
++	}
++}
++
++If.hdmi1 {
++	Condition {
++		Type ControlExists
++		Control "iface=CARD,name='HDMI/DP,pcm=1 Jack'"
++	}
++	True.SectionDevice."HDMI2" {
++		Comment "HDMI/DP 2"
++		Value {
++			PlaybackPriority 1099
++			PlaybackPCM "hw:${CardId},1"
++			JackControl "HDMI/DP,pcm=1 Jack"
++		}
++	}
++}
++
++If.hdmi2 {
++	Condition {
++		Type ControlExists
++		Control "iface=CARD,name='HDMI/DP,pcm=2 Jack'"
++	}
++	True.SectionDevice."HDMI3" {
++		Comment "HDMI/DP 3"
++		Value {
++			PlaybackPriority 1098
++			PlaybackPCM "hw:${CardId},2"
++			JackControl "HDMI/DP,pcm=2 Jack"
++		}
++	}
++}
++
++If.hdmi3 {
++	Condition {
++		Type ControlExists
++		Control "iface=CARD,name='HDMI/DP,pcm=3 Jack'"
++	}
++	True.SectionDevice."HDMI4" {
++		Comment "HDMI/DP 4"
++		Value {
++			PlaybackPriority 1097
++			PlaybackPCM "hw:${CardId},3"
++			JackControl "HDMI/DP,pcm=3 Jack"
++		}
++	}
++}
++
++If.hdmi4 {
++	Condition {
++		Type ControlExists
++		Control "iface=CARD,name='HDMI/DP,pcm=4 Jack'"
++	}
++	True.SectionDevice."HDMI5" {
++		Comment "HDMI/DP 5"
++		Value {
++			PlaybackPriority 1096
++			PlaybackPCM "hw:${CardId},4"
++			JackControl "HDMI/DP,pcm=4 Jack"
++		}
++	}
++}
