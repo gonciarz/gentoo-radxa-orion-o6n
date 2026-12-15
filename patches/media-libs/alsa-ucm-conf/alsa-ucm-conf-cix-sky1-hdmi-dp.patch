@@ -9,6 +9,11 @@ Taken from Armbian (armbian/build PR 11165,
 packages/bsp/cix-p1/usr/share/alsa/ucm2/conf.d/cix_sky1/), with a comment
 about the O6N's ports added.
 
+Upstream: sent to alsa-ucm-conf with the author's permission as
+https://github.com/alsa-project/alsa-ucm-conf/pull/955
+(as ucm2/CIX/cix_sky1/ with a conf.d link). Drop this patch once an
+alsa-ucm-conf release has it.
+
 diff -Nru a/ucm2/conf.d/cix_sky1/cix_sky1.conf b/ucm2/conf.d/cix_sky1/cix_sky1.conf
 --- a/ucm2/conf.d/cix_sky1/cix_sky1.conf	1970-01-01 01:00:00.000000000 +0100
 +++ b/ucm2/conf.d/cix_sky1/cix_sky1.conf	2026-12-11 01:08:25.691066283 +0100

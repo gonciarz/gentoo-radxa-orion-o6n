@@ -1,0 +1,54 @@
+#!/sbin/openrc-run
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+# Chooses the GPU stack at every boot from the kernel command line, with the parameter Sky1 Linux uses:
+#   sky1.gpu=vendor   mali_kbase + libmali; put module_blacklist=panthor linlon_dp.enable_render=1
+#                     on the same line, so panthor never binds and the display gets a render node
+#   anything else     panthor + Mesa, as without this package
+# mali_kbase is blacklisted by x11-drivers/cix-gpu-driver, so udev never loads it by itself.
+
+description="Choose the GPU driver stack (panthor or mali_kbase) from the kernel command line"
+
+LIBDIR="@LIBDIR@"
+LDCONF=/etc/ld.so.conf.d/00-cix-gpu-mali.conf
+DRIRC=/etc/drirc
+DRIRC_RULE=/usr/share/libmali-cix/drirc-linlondp-zink.conf
+
+depend() {
+	need localmount
+	after udev modules
+	before xdm display-manager
+}
+
+gpu_mode() {
+	case " $(cat /proc/cmdline) " in
+		*" sky1.gpu=vendor "*) echo vendor ;;
+		*) echo mesa ;;
+	esac
+}
+
+start() {
+	if [ "$(gpu_mode)" = vendor ]; then
+		ebegin "GPU: mali_kbase and libmali"
+		# libmali, libEGL_mali, libgbm.so.1 and the WSI layer come before Mesa's
+		echo "${LIBDIR}" > "${LDCONF}"
+		# render on linlondp with zink on libmali's Vulkan instead of kmsro
+		if [ ! -e "${DRIRC}" ] || [ "$(readlink "${DRIRC}")" = "${DRIRC_RULE}" ]; then
+			ln -sfn "${DRIRC_RULE}" "${DRIRC}"
+		else
+			ewarn "${DRIRC} is not a link to ${DRIRC_RULE}; add that rule by hand"
+		fi
+		ldconfig
+		# only needed when module_blacklist=panthor is missing
+		modprobe -r panthor 2>/dev/null
+		modprobe mali_kbase
+		eend $?
+	else
+		ebegin "GPU: panthor and Mesa"
+		rm -f "${LDCONF}"
+		[ "$(readlink "${DRIRC}" 2>/dev/null)" = "${DRIRC_RULE}" ] && rm -f "${DRIRC}"
+		ldconfig
+		eend $?
+	fi
+}

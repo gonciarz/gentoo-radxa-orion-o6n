@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<use>
+		<flag name="opencl">Install the OpenCL ICD file for libmali</flag>
+	</use>
+	<upstream>
+		<remote-id type="github">ginkage/libmali-cix</remote-id>
+		<remote-id type="github">cixtech/cix_proprietary__cix_proprietary</remote-id>
+	</upstream>
+</pkgmetadata>

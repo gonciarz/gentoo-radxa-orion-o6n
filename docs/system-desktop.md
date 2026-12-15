@@ -36,7 +36,7 @@ Is the GPU used? In a terminal in GNOME, `eglinfo -B` must name the Mali-G720; `
 
 The board has no headphone jack; sound goes out through the HDMI and DisplayPort sockets (ALSA card `cix_sky1`, device 1 = HDMI, device 2 = DisplayPort). The kernel needs nothing extra; three pieces make it work:
 
-- an ALSA profile, so PipeWire offers one output per socket and picks the one with a monitor (without it, PipeWire plays to an output with no socket);
+- an ALSA profile, so PipeWire offers one output per socket and picks the one with a monitor (without it, PipeWire plays to an output with no socket). It is Igor Pečovnik's profile from Armbian, sent to alsa-ucm-conf as [PR #955](https://github.com/alsa-project/alsa-ucm-conf/pull/955); once an alsa-ucm-conf release has it, the patch below is no longer needed;
 - a WirePlumber rule against stuttering, as your user: without it, programs with small buffers (games, calls) stutter; video players get by;
 - optional: PipeWire as ALSA's default, for programs that use ALSA directly (browsers, GNOME and players talk to PipeWire anyway).
 

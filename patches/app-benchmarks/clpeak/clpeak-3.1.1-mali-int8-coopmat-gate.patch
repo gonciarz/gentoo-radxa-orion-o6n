@@ -1,0 +1,117 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] vulkan: withhold coopmat int8 from Arm's Mali driver
+
+Arm's Mali Vulkan driver (Mali-G720, r54p1) aborts the process in
+vkCreateComputePipelines on the int8 cooperative-matrix pipeline
+("LLVM ERROR: Do not know how to split this operator's operand!"),
+so `clpeak --vulkan` stops there and the later sections never run.
+This skips that row on VK_DRIVER_ID_ARM_PROPRIETARY, like upstream's
+Qualcomm gate from issue #219; Mesa's PanVK is not affected.
+
+Upstream: https://github.com/krrishnarraj/clpeak/issues/241 (pull
+request from the same commit). Drop once a clpeak release has it.
+
+ NOTES.md               | 25 +++++++++++++++++++++++++
+ src/vulkan/coopmat.cpp | 42 ++++++++++++++++++++++++++++++++++++------
+ 2 files changed, 61 insertions(+), 6 deletions(-)
+
+diff --git a/NOTES.md b/NOTES.md
+index 109f8037..3e5a4cea 100644
+--- a/NOTES.md
++++ b/NOTES.md
+@@ -335,6 +335,31 @@ clpeak stops running those.
+   `fp16 f16acc` row, or one failed as "Pipeline creation failed" -- the
+   driver declining -- is a fixed compiler; a run that ends there is not.
+ 
++### Arm's Mali driver: the cooperative matrix with int8 inputs (`int8`)
++
++- **Gate**: `int8Fence()` in `src/vulkan/coopmat.cpp`, on
++  `VK_DRIVER_ID_ARM_PROPRIETARY` (`vk_device_info_t::driverID`).
++- **Withheld**: the `coopmat` row `int8` (int8 x int8 + int32), at every
++  tile -- the coopmat tile fallback moves on from a refusal, not a crash.
++  The other rows are still put to the driver: on the G720 it builds and
++  runs `fp32` (16x16x16) and `fp16` (16x32x32).
++- **Fault**: `vkCreateComputePipelines` ends the process with
++  `LLVM ERROR: Do not know how to split this operator's operand!` and a
++  SIGABRT from the driver's shader compiler, at the sint8 4x16x16 tile the
++  device advertises, subgroup 16.  Not isolated further: which part of the
++  module the compiler cannot legalise is not known.
++- **Seen**: Mali-G720-Immortalis MC10 (CIX P1), Linux 7.3.6, Arm's driver
++  r54p1-11eac0 (Vulkan 1.4.305, driver 54.1.0), clpeak 3.1.1, 2026-12-15.
++  Nothing after it ran.
++- **Wider than the fault, and why**: every release of Arm's driver, on
++  every Mali it drives.  One release has been seen and none is known to be
++  fixed.  Keyed on the driver rather than the vendor ID because Mesa's
++  PanVK drives the same GPUs with its own compiler.
++- **To lift**: delete the `if` and run `clpeak --vulkan --matrix-compute
++  --verbose` on a Mali with Arm's driver.  A measured `int8` row, or one
++  failed as "Pipeline creation failed" -- the driver declining -- is a
++  fixed compiler; a run that ends there is not.
++
+ ## WebGPU backend, wgpu-native
+ 
+ All of these hang off `WebgpuRuntime::wgpuNative`, set in `resolveApi()`
+diff --git a/src/vulkan/coopmat.cpp b/src/vulkan/coopmat.cpp
+index d5cf3653..38045ce9 100644
+--- a/src/vulkan/coopmat.cpp
++++ b/src/vulkan/coopmat.cpp
+@@ -216,6 +216,31 @@ namespace
+   }
+ #endif
+ 
++#ifdef VK_HAS_COOPMAT_INT8
++  // Why the int8 x int8 + int32 row cannot be sent to this driver, or nullptr.
++  // A crash gate, like f16AccumulatorFence(): NOTES.md has the entry.
++  //
++  // Arm's Mali driver aborts inside vkCreateComputePipelines on this module --
++  // "LLVM ERROR: Do not know how to split this operator's operand!" and a
++  // SIGABRT from its shader compiler -- at the sint8 4x16x16 tile a
++  // Mali-G720 advertises, subgroup 16, driver r54p1.  The same driver builds
++  // and runs the fp32 and fp16 rows.
++  //
++  // Keyed on the driver, not the vendor -- Mesa's PanVK drives the same GPUs
++  // with a compiler of its own -- and on every release of it, since one has
++  // been seen to crash and none is known to be fixed.  And on the row, not
++  // the tile: a crash is not a refusal the tile fallback could move on from.
++  const char *int8Fence(const vk_device_info_t &info)
++  {
++    if (info.driverID == VK_DRIVER_ID_ARM_PROPRIETARY)
++      return "Arm's Mali Vulkan driver aborts the process building this "
++             "pipeline -- an LLVM error in its shader compiler (Mali-G720, "
++             "driver r54p1) where it should decline -- so this row is not sent "
++             "to that driver; the other data types still are";
++    return nullptr;
++  }
++#endif
++
+ } // namespace
+ 
+ int vkPeak::runCoopMatrix(VulkanDevice &dev, benchmark_config_t &cfg)
+@@ -541,16 +566,21 @@ int vkPeak::runCoopMatrix(VulkanDevice &dev, benchmark_config_t &cfg)
+     d.elemSize = sizeof(int32_t);
+     // Two gates, like fp8: the shader's Int8 capability needs shaderInt8
+     // enabled at device creation, and a matching tile must be advertised.
+-    if (dev.info.int8Supported && !dev.info.coopmatINT8.empty())
++    if (!dev.info.int8Supported || dev.info.coopmatINT8.empty())
+     {
+-      d.spirv = vk_shaders::coopmat_int8;
+-      d.spirvSize = vk_shaders::coopmat_int8_size;
+-      setAlt(d, VK_ALT_SHADER(coopmat_int8));
++      d.skip = true;
++      d.skipMsg = "No int8xint8+int32 coopmat support (shaderInt8 or property)! Skipped";
+     }
+-    else
++    else if (const char *fence = int8Fence(dev.info))
+     {
+       d.skip = true;
+-      d.skipMsg = "No int8xint8+int32 coopmat support (shaderInt8 or property)! Skipped";
++      d.skipMsg = fence;
++    }
++    else
++    {
++      d.spirv = vk_shaders::coopmat_int8;
++      d.spirvSize = vk_shaders::coopmat_int8_size;
++      setAlt(d, VK_ALT_SHADER(coopmat_int8));
+     }
+     runTiles(d, dev.info.coopmatINT8, fill);
+ #endif
