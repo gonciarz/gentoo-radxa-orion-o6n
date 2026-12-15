@@ -1,0 +1,44 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] glamor: fix swapped component-alpha shaders in Render's two-pass path
+
+Commit 0dbce65b08f4 ("glamor: Reuse the glamor_program_alpha_* enums for
+Render.") mapped SHADER_IN_CA_SOURCE to glamor_program_alpha_ca_first and
+SHADER_IN_CA_ALPHA to glamor_program_alpha_ca_second in
+glamor_create_composite_fs() and combine_pict_format(), but the other way
+round in glamor_composite_choose_shader(). Since then, every
+component-alpha composite without dual-source blending uses the wrong
+formula: the OutReverse pass of the two-pass Over gets source * mask
+instead of source.a * mask, and the Add pass (and Src, In, Out,
+OverReverse) gets source.a * mask instead of source * mask.
+
+Make glamor_render.c use the meaning glamor_program.c already has:
+ca_first = source.a * mask, ca_second = source * mask.
+
+Only reached when the GL has no dual-source blending (has_dual_blend is
+FALSE), e.g. Arm's Mali GLES driver r54p1.
+---
+--- a/glamor/glamor_render.c
++++ b/glamor/glamor_render.c
+@@ -316,8 +316,8 @@
+         break;
+     case glamor_program_alpha_ca_first:
+-        in = in_ca_source;
++        in = in_ca_alpha;
+         break;
+     case glamor_program_alpha_ca_second:
+-        in = in_ca_alpha;
++        in = in_ca_source;
+         break;
+     case glamor_program_alpha_dual_blend:
+@@ -759,9 +759,9 @@
+         break;
+     case glamor_program_alpha_ca_first:
+-        src_type = PICT_FORMAT_TYPE(src);
++        src_type = PICT_TYPE_A;
+         mask_type = PICT_FORMAT_TYPE(mask);
+         break;
+     case glamor_program_alpha_ca_second:
+-        src_type = PICT_TYPE_A;
++        src_type = PICT_FORMAT_TYPE(src);
+         mask_type = PICT_FORMAT_TYPE(mask);
+         break;

@@ -1,0 +1,138 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] glamor: give GLES3 dual-blend outputs explicit locations
+
+On GLES 3 the glyph facet declares "out vec4 color0; out vec4 color1;" for
+every composite_glyphs program, and GLAMOR_COMPAT_DEFINES_FS adds
+"out vec4 frag_color;". The normal-alpha program therefore has three
+fragment outputs without locations and binds none of them; the dual-blend
+program leaves frag_color unbound. ESSL 3.00 forbids more than one output
+without a location; GL_EXT_blend_func_extended relaxes that only if every
+output gets a location from glBindFragDataLocationIndexedEXT before linking.
+
+Mesa accepts the shaders. Arm's Mali driver (r54p1, Mali-G720) rejects them
+at compile time ("S0060: Multiple output variables defined. Location must be
+specified for all outputs.") and Xwayland exits with
+"Fatal server error: GLSL compile failure" at the first antialiased text,
+taking GNOME Shell with it.
+
+Declare outputs only where they are written: on GLES 3 the dual-blend
+programs (glyphs and the component-alpha composite shader) get exactly
+"layout(location = 0, index = 0) out vec4 color0;" and
+"layout(location = 0, index = 1) out vec4 color1;" (with the extension
+enabled), and the other glyph programs keep only frag_color.
+Desktop GL and GLES 2 shaders are unchanged.
+
+Follow-up to eba15f1ba75b ("glamor: Fix dual blend on GLES3"), which added the extension line.
+
+--- a/glamor/glamor_composite_glyphs.c
++++ b/glamor/glamor_composite_glyphs.c
+@@ -188,9 +188,8 @@
+     .vs_exec = ("       vec2 pos = primitive.zw * vec2(gl_VertexID&1, (gl_VertexID&2)>>1);\n"
+                 GLAMOR_POS(gl_Position, (primitive.xy + pos))
+                 "       glyph_pos = (source + pos) * ATLAS_DIM_INV;\n"),
+-    .fs_vars = ("in vec2 glyph_pos;\n"
+-                "out vec4 color0;\n"
+-                "out vec4 color1;\n"),
++    /* outputs come from glamor_build_program, with locations */
++    .fs_vars = ("in vec2 glyph_pos;\n"),
+     .fs_exec = ("       vec4 mask = texture(atlas, glyph_pos);\n"),
+     .source_name = "source",
+     .locations = glamor_program_location_atlas,
+--- a/glamor/glamor_priv.h
++++ b/glamor/glamor_priv.h
+@@ -67,6 +67,15 @@
+     "out vec4 frag_color;\n" \
+     "#endif\n"
+ 
++/* ESSL 3.00 allows more than one fragment output only with explicit
++ * locations (or with GL_EXT_blend_func_extended and locations bound before
++ * linking). Declare the dual-source pair with its locations, and nothing
++ * else, so that strict compilers accept it.
++ */
++#define GLAMOR_DUAL_BLEND_OUTPUTS_ES3 \
++    "layout(location = 0, index = 0) out vec4 color0;\n" \
++    "layout(location = 0, index = 1) out vec4 color1;\n"
++
+ #include "glyphstr.h"
+ 
+ #include "glamor_debug.h"
+--- a/glamor/glamor_program.c
++++ b/glamor/glamor_program.c
+@@ -272,6 +272,7 @@
+ 
+     GLint                       fs_prog, vs_prog;
+     Bool                        gpu_shader4 = FALSE;
++    const char                  *fs_outputs = GLAMOR_COMPAT_DEFINES_FS;
+ 
+     if (!fill)
+         fill = &facet_null_fill;
+@@ -296,6 +297,9 @@
+     else if (!version)
+         version = 120;
+ 
++    if (version == 300 && prog->alpha == glamor_program_alpha_dual_blend)
++        fs_outputs = GLAMOR_DUAL_BLEND_OUTPUTS_ES3;
++
+     vs_vars = vs_location_vars(locations);
+     fs_vars = fs_location_vars(locations);
+ 
+@@ -331,7 +335,7 @@
+                  str(prim->fs_extensions),
+                  str(fill->fs_extensions),
+                  gpu_shader4 ? "#extension GL_EXT_gpu_shader4 : require\n#define texelFetch texelFetch2D\n#define uint unsigned int\n" : "",
+-                 GLAMOR_COMPAT_DEFINES_FS,
++                 fs_outputs,
+                  str(defines),
+                  str(prim->fs_vars),
+                  str(fill->fs_vars),
+--- a/glamor/glamor_render.c
++++ b/glamor/glamor_render.c
+@@ -235,6 +235,12 @@
+         "	color0 = dest_swizzle(get_source() * get_mask());\n"
+         "	color1 = dest_swizzle(get_source().a * get_mask());\n"
+         "}\n";
++    const char *in_ca_dual_blend_es3 =
++        "void main()\n"
++        "{\n"
++        "	color0 = dest_swizzle(get_source() * get_mask());\n"
++        "	color1 = dest_swizzle(get_source().a * get_mask());\n"
++        "}\n";
+     const char *in_ca_dual_blend_gles2 =
+         "void main()\n"
+         "{\n"
+@@ -257,6 +263,10 @@
+           "#version 120\n#extension GL_EXT_gpu_shader4 : require\n" GLAMOR_COMPAT_DEFINES_FS :
+           "#version 120\n" GLAMOR_COMPAT_DEFINES_FS;
+     const char *header_es = glamor_priv->glsl_version > 100 ? "#version 300 es\n" : "#version 100\n" GLAMOR_COMPAT_DEFINES_FS;
++    const char *header_ca_dual_blend_es3 =
++        "#version 300 es\n"
++        "#extension GL_EXT_blend_func_extended : require\n";
++    const char *outputs = GLAMOR_COMPAT_DEFINES_FS;
+     const char *dest_swizzle;
+     GLuint prog;
+ 
+@@ -321,7 +331,14 @@
+         in = in_ca_alpha;
+         break;
+     case glamor_program_alpha_dual_blend:
+-        in = in_ca_dual_blend;
++        if (glamor_priv->is_gles) {
++            /* ESSL 3.00: only the two outputs, with explicit locations */
++            header = header_ca_dual_blend_es3;
++            outputs = GLAMOR_DUAL_BLEND_OUTPUTS_ES3;
++            in = in_ca_dual_blend_es3;
++        } else {
++            in = in_ca_dual_blend;
++        }
+         break;
+     case glamor_program_alpha_dual_blend_gles2:
+         in = in_ca_dual_blend_gles2;
+@@ -334,7 +351,7 @@
+     XNFasprintf(&source,
+                 "%s"
+                 GLAMOR_DEFAULT_PRECISION
+-                "%s%s%s%s%s%s%s%s", header, GLAMOR_COMPAT_DEFINES_FS,
++                "%s%s%s%s%s%s%s%s", header, outputs,
+                 repeat_define, relocate_texture,
+                 enable_rel_sampler ? rel_sampler : stub_rel_sampler,
+                 source_fetch, mask_fetch, dest_swizzle, in);
