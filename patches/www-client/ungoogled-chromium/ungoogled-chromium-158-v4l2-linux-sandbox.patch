@@ -1,39 +1,85 @@
 From: gentoo-radxa-orion-o6n
 Subject: [PATCH] gpu sandbox: allow V4L2 codecs on desktop Linux
 
-With use_v4l2_codec=true the decoder looks for /dev/video0..255 on Linux, but
-the GPU process may open V4L2 devices only on ChromeOS (/dev/video-dec*) and
-Chromecast. So no decoder is found once the sandbox is on.
+With use_v4l2_codec=true, V4L2Device looks for codecs at /dev/video0..255 on
+Linux, and stateless decoders also open the matching /dev/media0..9
+(GetRequestsQueue()). But the GPU process may open V4L2 devices only on ChromeOS
+(/dev/video-dec*, /dev/media-dec*) and Chromecast, so no decoder is found once
+the sandbox is on.
 
-Allow the memory-to-memory devices. They are looked up before the sandbox
-starts, so webcams stay blocked.
+Before the sandbox starts, allow the memory-to-memory video nodes (M2M
+capability, or capture and output queues together) and only the media nodes
+that match one of them by bus_info, then driver, as GetRequestsQueue() does.
+Webcams and their media nodes stay blocked.
 ---
---- a/content/common/gpu_pre_sandbox_hook_linux.cc	2026-12-03 00:20:20.996844816 +0100
-+++ b/content/common/gpu_pre_sandbox_hook_linux.cc	2026-12-03 00:20:20.996941937 +0100
-@@ -38,6 +38,11 @@
+--- a/content/common/gpu_pre_sandbox_hook_linux.cc
++++ b/content/common/gpu_pre_sandbox_hook_linux.cc
+@@ -38,6 +38,14 @@
  #include "sandbox/policy/linux/sandbox_linux.h"
  
  #if BUILDFLAG(USE_V4L2_CODEC)
 +#include <fcntl.h>
++#include <linux/media.h>
 +#include <linux/videodev2.h>
++#include <string.h>
 +#include <sys/ioctl.h>
 +
++#include "base/compiler_specific.h"
 +#include "base/posix/eintr_wrapper.h"
  #include "media/gpu/v4l2/v4l2_device.h"
  #endif
  
-@@ -115,6 +120,34 @@
+@@ -115,6 +123,93 @@
    }
  }
  
 +#if BUILDFLAG(USE_V4L2_CODEC)
-+// On desktop Linux, V4L2 decoders are plain /dev/videoN nodes, next to webcams
-+// and other capture devices. Runs before the sandbox starts: allow only the
-+// memory-to-memory devices (codecs, scalers).
++// True for a memory-to-memory node (decoder, encoder, image processor), false
++// for webcams and other capture-only devices.
++bool IsV4L2MemToMemDevice(const struct v4l2_capability& caps) {
++  const uint32_t device_caps = (caps.capabilities & V4L2_CAP_DEVICE_CAPS)
++                                   ? caps.device_caps
++                                   : caps.capabilities;
++  if (device_caps & (V4L2_CAP_VIDEO_M2M | V4L2_CAP_VIDEO_M2M_MPLANE)) {
++    return true;
++  }
++  // Some older drivers announce both queues instead of the M2M capability.
++  return ((device_caps & V4L2_CAP_VIDEO_CAPTURE_MPLANE) &&
++          (device_caps & V4L2_CAP_VIDEO_OUTPUT_MPLANE)) ||
++         ((device_caps & V4L2_CAP_VIDEO_CAPTURE) &&
++          (device_caps & V4L2_CAP_VIDEO_OUTPUT));
++}
++
++// The same match as V4L2Device::GetRequestsQueue(): by bus_info when both
++// sides fill it in, then by driver name.
++bool MediaDeviceMatches(const struct media_device_info& media_info,
++                        const struct v4l2_capability& caps) {
++  const char* video_bus = reinterpret_cast<const char*>(caps.bus_info);
++  const char* media_bus = reinterpret_cast<const char*>(media_info.bus_info);
++  if (UNSAFE_TODO(strnlen(video_bus, sizeof(caps.bus_info))) > 0 &&
++      UNSAFE_TODO(strnlen(media_bus, sizeof(media_info.bus_info))) > 0 &&
++      UNSAFE_TODO(strncmp(video_bus, media_bus, sizeof(caps.bus_info)))) {
++    return false;
++  }
++  return !UNSAFE_TODO(strncmp(reinterpret_cast<const char*>(caps.driver),
++                              reinterpret_cast<const char*>(media_info.driver),
++                              sizeof(caps.driver)));
++}
++
++// Outside ChromeOS, V4L2 codecs are plain /dev/videoN nodes next to webcams
++// and other capture devices (V4L2Device::EnumerateDevicesForType()), and
++// stateless decoders also use the matching /dev/mediaN node
++// (V4L2Device::GetRequestsQueue()). This runs before the sandbox starts:
++// allow the memory-to-memory video nodes and only the media nodes that belong
++// to them.
 +void AddLinuxV4L2M2MPermissions(
 +    std::vector<BrokerFilePermission>* permissions) {
-+  constexpr int kMaxDevices = 64;
-+  for (int i = 0; i < kMaxDevices; ++i) {
++  // The same ranges as V4L2Device.
++  constexpr int kMaxVideoDevices = 256;
++  constexpr int kMaxMediaDevices = 10;
++
++  std::vector<struct v4l2_capability> m2m_devices;
++  for (int i = 0; i < kMaxVideoDevices; ++i) {
 +    const std::string path = base::StringPrintf("/dev/video%d", i);
 +    base::ScopedFD fd(
 +        HANDLE_EINTR(open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC)));
@@ -41,14 +87,34 @@ starts, so webcams stay blocked.
 +      continue;
 +    }
 +    struct v4l2_capability caps = {};
-+    if (HANDLE_EINTR(ioctl(fd.get(), VIDIOC_QUERYCAP, &caps)) != 0) {
++    if (HANDLE_EINTR(ioctl(fd.get(), VIDIOC_QUERYCAP, &caps)) != 0 ||
++        !IsV4L2MemToMemDevice(caps)) {
 +      continue;
 +    }
-+    const uint32_t device_caps = (caps.capabilities & V4L2_CAP_DEVICE_CAPS)
-+                                     ? caps.device_caps
-+                                     : caps.capabilities;
-+    if (device_caps & (V4L2_CAP_VIDEO_M2M | V4L2_CAP_VIDEO_M2M_MPLANE)) {
-+      permissions->push_back(BrokerFilePermission::ReadWrite(path));
++    permissions->push_back(BrokerFilePermission::ReadWrite(path));
++    m2m_devices.push_back(caps);
++  }
++  if (m2m_devices.empty()) {
++    return;
++  }
++
++  for (int i = 0; i < kMaxMediaDevices; ++i) {
++    const std::string path = base::StringPrintf("/dev/media%d", i);
++    base::ScopedFD fd(
++        HANDLE_EINTR(open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC)));
++    if (!fd.is_valid()) {
++      continue;
++    }
++    struct media_device_info media_info = {};
++    if (HANDLE_EINTR(ioctl(fd.get(), MEDIA_IOC_DEVICE_INFO, &media_info)) !=
++        0) {
++      continue;
++    }
++    for (const auto& caps : m2m_devices) {
++      if (MediaDeviceMatches(media_info, caps)) {
++        permissions->push_back(BrokerFilePermission::ReadWrite(path));
++        break;
++      }
 +    }
 +  }
 +}
@@ -57,7 +123,7 @@ starts, so webcams stay blocked.
  void AddV4L2GpuPermissions(
      std::vector<BrokerFilePermission>* permissions,
      const sandbox::policy::SandboxSeccompBPF::Options& options) {
-@@ -668,6 +701,12 @@
+@@ -668,6 +763,12 @@
      }
    }
  
