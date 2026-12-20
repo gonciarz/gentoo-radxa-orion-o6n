@@ -32,6 +32,20 @@ emerge --ask --verbose '>=gnome-base/gnome-light-50' gnome-base/gdm gui-apps/gno
 
 Is the GPU used? In a terminal in GNOME, `eglinfo -B` must name the Mali-G720; `llvmpipe` would mean drawing on the CPU.
 
+### OpenCL on the GPU (optional)
+
+Mesa's rusticl gives OpenCL 3.0 on the Mali-G720, for darktable or clpeak, for example. Build Mesa with USE `opencl`; rusticl finds the GPU without `RUSTICL_ENABLE`. libclc 22 has a bug: programs that use `sin`, `cos` or `tan` stop with `nir_shader not fully linked`, and darktable then turns OpenCL off. The patch from this overlay fixes it ([LLVM issue 183400](https://github.com/llvm/llvm-project/issues/183400)). Mesa needn't be rebuilt for it, because rusticl reads libclc when a program starts:
+
+```bash
+mkdir -p /etc/portage/patches/llvm-runtimes
+cp -r /var/db/repos/o6n/patches/llvm-runtimes/libclc-22.1.8 /etc/portage/patches/llvm-runtimes/
+echo 'media-libs/mesa opencl' >> package.use/mesa
+emerge --ask --oneshot =llvm-runtimes/libclc-22.1.8
+emerge --ask --changed-use media-libs/mesa dev-util/clinfo
+```
+
+`clinfo -l` must list `Mali-G720-Immortalis MC10 (Panfrost)` under `rusticl`. rusticl still warns that its libclc isn't Mesa's patched one; the warning stays, the patch is enough.
+
 ### Sound through HDMI and DisplayPort
 
 The board has no headphone jack; sound goes out through the HDMI and DisplayPort sockets (ALSA card `cix_sky1`, device 1 = HDMI, device 2 = DisplayPort). The kernel needs nothing extra; three pieces make it work:

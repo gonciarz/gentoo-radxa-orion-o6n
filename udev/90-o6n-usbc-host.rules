@@ -1,0 +1,11 @@
+# Radxa Orion O6N: start the USB-C socket's USB controller as host.
+#
+# The socket's PD controller (a ChipSea CS32G051 on I2C5, address 0x51) doesn't
+# answer under Linux, so CIX's rts5453h driver fails at boot and leaves the
+# controller's USB role at "none": no xHCI host, the socket is dead. The
+# firmware falls back to a default mode in the same case; this does the same.
+# Limits: plug orientation fixed to "normal" (USB 2.0 works either way round),
+# no DisplayPort over USB-C. The rule does nothing once the PD driver works
+# (then the role is no longer "none").
+# Install: /etc/udev/rules.d/90-o6n-usbc-host.rules (docs/system.md, section 3).
+ACTION=="add", SUBSYSTEM=="usb_role", KERNEL=="CIXH2031:00-role-switch", ATTR{role}=="none", ATTR{role}="host"

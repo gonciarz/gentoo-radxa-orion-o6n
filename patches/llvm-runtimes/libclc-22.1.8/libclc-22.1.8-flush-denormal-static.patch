@@ -1,0 +1,33 @@
+From: gentoo-radxa-orion-o6n
+Subject: [PATCH] libclc: make __clc_flush_denormal_if_not_supported static
+
+The helper is defined in a header as plain C99 `inline`, so no
+out-of-line copy is ever emitted. Where it is not inlined (float
+sin, cos, tan and sincos, through the software fma), the call stays
+an unresolved import in spirv64-mesa3d-.spv, and rusticl refuses
+every OpenCL program that uses those builtins with "Internal
+compilation error: nir_shader not fully linked". darktable's core
+kernel file basic.cl uses them, so darktable disables OpenCL.
+
+Found and tested on the Mali-G720 with Mesa 26.3.1 (rusticl):
+before, 7 of darktable 5.6.2's 42 kernel files failed to build;
+after, all 42 build, and sin/cos/tan/sincos agree with float64
+references within 2 ulp.
+
+Upstream: https://github.com/llvm/llvm-project/issues/183400 (same
+fix proposed there). Later libclc removes the helper (commit
+fe96870e, replaced by __clc_flush_if_daz), so drop this patch with
+libclc 23. The patch paths start at libclc/ because llvm.org.eclass
+applies user patches from ${WORKDIR}, not from ${S}.
+
+--- a/libclc/clc/include/clc/math/math.h
++++ b/libclc/clc/include/clc/math/math.h
+@@ -65,7 +65,7 @@
+
+ #define LOG_MAGIC_NUM_SP32 (1 + NUMEXPBITS_SP32 - EXPBIAS_SP32)
+
+-_CLC_OVERLOAD _CLC_INLINE float __clc_flush_denormal_if_not_supported(float x) {
++static _CLC_OVERLOAD _CLC_INLINE float __clc_flush_denormal_if_not_supported(float x) {
+   int ix = __clc_as_int(x);
+   if (!__clc_fp32_subnormals_supported() && ((ix & EXPBITS_SP32) == 0) &&
+       ((ix & MANTBITS_SP32) != 0)) {

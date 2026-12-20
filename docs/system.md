@@ -83,6 +83,14 @@ echo 'tmpfs  /var/tmp/portage  tmpfs  size=16G,uid=portage,gid=portage,mode=775,
 sed -i 's|^f0:12345:respawn:/sbin/agetty 9600 ttyAMA0 vt100|f0:12345:respawn:/sbin/agetty -L 115200 ttyAMA0 vt100|' /etc/inittab
 ```
 
+The USB-C socket stays dead without this rule: its PD controller doesn't answer, so Linux never starts the socket's USB controller ([hardware.md](hardware.md)). The rule starts it as a USB host:
+
+```bash
+cp "$(portageq get_repo_path / o6n)"/udev/90-o6n-usbc-host.rules /etc/udev/rules.d/
+```
+
+In a running system, `udevadm control --reload` and `echo host > /sys/class/usb_role/CIXH2031:00-role-switch/role` make it work at once.
+
 ## 4. Base packages
 
 The kernel's initramfs needs `lvm2`, `dracut` and the firmware, so these come before the kernel. The firmware needs its testing version, and its licence must be accepted:
