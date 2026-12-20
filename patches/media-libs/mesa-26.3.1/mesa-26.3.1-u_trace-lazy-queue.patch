@@ -1,0 +1,95 @@
+util/u_trace: only create the queue when traces need processing
+
+Backport of Mesa main 4ce2a7e970ae84bc8cd61582f6bbc3cea5a7bbe3
+(MR 45281, 2026-10-22) to 26.3.1; the unit test left out, one hunk
+taken with fuzz (26.3.1 has util_queue_fence_init() after calloc()).
+
+Without it every GL context starts a "traceq" thread even when no GPU
+trace is enabled. In Chromium's GPU process that thread exists when the
+seccomp-bpf sandbox should start, so the sandbox is skipped
+("InitializeSandbox() called with multiple threads", Sandboxed: false).
+
+--- a/src/util/perf/u_trace.c
++++ b/src/util/perf/u_trace.c
+@@ -725,11 +725,13 @@
+    if (_u_trace_perfetto_count > 0)
+       utctx->enabled_traces |= U_TRACE_TYPE_PERFETTO_ACTIVE;
+ 
+-   queue_init(utctx);
++   if (u_trace_should_process(utctx))
++      queue_init(utctx);
+ 
+    simple_mtx_unlock(&ctx_list_mutex);
+ #else
+-   queue_init(utctx);
++   if (u_trace_should_process(utctx))
++      queue_init(utctx);
+ #endif
+ 
+    if (!(p_atomic_read_relaxed(&utctx->enabled_traces) &
+@@ -779,10 +781,10 @@
+ 
+    free (utctx->dummy_indirect_data);
+ 
+-   if (!utctx->queue.jobs)
+-      return;
+-   util_queue_finish(&utctx->queue);
+-   util_queue_destroy(&utctx->queue);
++   if (util_queue_is_initialized(&utctx->queue)) {
++      util_queue_finish(&utctx->queue);
++      util_queue_destroy(&utctx->queue);
++   }
+    util_dynarray_foreach(&utctx->flushed_traces, struct u_trace_flush *, flush) {
+       u_trace_flush_destroy(*flush);
+    }
+@@ -795,8 +797,10 @@
+ {
+    simple_mtx_lock(&ctx_list_mutex);
+ 
++   /* A context created with nothing to trace has no queue yet;
++    * u_trace_context_process() creates it on the context's own thread.
++    */
+    list_for_each_entry (struct u_trace_context, utctx, &ctx_list, node) {
+-      queue_init(utctx);
+       p_atomic_set(&utctx->enabled_traces,
+                    utctx->enabled_traces | U_TRACE_TYPE_PERFETTO_ACTIVE);
+    }
+@@ -1082,6 +1086,18 @@
+    if (!util_dynarray_num_elements(&utctx->flushed_traces, struct u_trace_flush *))
+       return;
+ 
++   /* There are flushes to process: create the queue now if the context
++    * was created with nothing to trace.
++    */
++   queue_init(utctx);
++
++   if (!util_queue_is_initialized(&utctx->queue)) {
++      util_dynarray_foreach(&utctx->flushed_traces, struct u_trace_flush *, flush)
++         u_trace_flush_destroy(*flush);
++      util_dynarray_clear(&utctx->flushed_traces);
++      return;
++   }
++
+    struct u_trace_flush *last =
+       *util_dynarray_last_ptr(&utctx->flushed_traces, struct u_trace_flush *);
+    last->eof = eof;
+@@ -1374,6 +1390,19 @@
+               uint32_t frame_nr,
+               bool free_data)
+ {
++   struct u_trace_context *utctx = ut->utctx;
++
++   if (!u_trace_should_process(utctx) && !u_trace_has_points(ut) &&
++       (!free_data ||
++        (!util_queue_is_initialized(&utctx->queue) &&
++         !util_dynarray_num_elements(&utctx->flushed_traces,
++                                     struct u_trace_flush *)))) {
++      if (free_data && utctx->delete_flush_data)
++         utctx->delete_flush_data(utctx, flush_data);
++      u_trace_fini(ut);
++      u_trace_init(ut, utctx);
++      return;
++   }
+ 
+    struct u_trace_flush *flush = calloc(1, sizeof(struct u_trace_flush));
+    util_queue_fence_init(&flush->fence);
