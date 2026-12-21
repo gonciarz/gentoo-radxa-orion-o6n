@@ -12,7 +12,7 @@ Move it into util_queue_thread_func(): the thread calls
 sched_setscheduler(0, SCHED_BATCH) itself, and setpriority() with who = 0,
 both meaning the calling thread on Linux. Same result for normal processes.
 
-Not upstream yet (o6n, topic gpu-sandbox; Mesa issue 11668 is related).
+Sent to Mesa as https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/47687 (not merged yet); Mesa issue 11668 is related.
 
 --- a/src/util/u_queue.c
 +++ b/src/util/u_queue.c

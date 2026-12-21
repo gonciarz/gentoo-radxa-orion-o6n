@@ -52,7 +52,7 @@ Chromium sandboxes its GPU process only while that process has a single thread. 
 
 - `mesa-26.3.1-u_trace-lazy-queue.patch`: starts the trace queue only when a trace is switched on; taken from Mesa's `main` ([4ce2a7e9](https://gitlab.freedesktop.org/mesa/mesa/-/commit/4ce2a7e970ae84bc8cd61582f6bbc3cea5a7bbe3)), not in any release yet.
 - `MESA_SHADER_CACHE_DISABLE=true` for Chromium only, from the file `chromium/o6n-gpu-sandbox`: Mesa's shader-cache queue then starts after the sandbox. Shaders are still cached, through Chromium's own cache. Don't set it system-wide: every other GL, Vulkan and OpenCL program would compile its shaders at every start.
-- `mesa-26.3.1-u_queue-self-priority.patch`: each Mesa worker thread lowers its own priority. Before, the creating thread did it, which the sandbox refuses, and the GPU process was killed (`seccomp-bpf failure in syscall nr=0x77`).
+- `mesa-26.3.1-u_queue-self-priority.patch`: each Mesa worker thread lowers its own priority. Before, the creating thread did it, which the sandbox refuses, and the GPU process was killed (`seccomp-bpf failure in syscall nr=0x77`). Sent to Mesa as [merge request 47687](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/47687).
 
 ```bash
 mkdir -p /etc/portage/patches/media-libs

@@ -1,0 +1,23 @@
+pdprobe 1 - USB-C PD chip on I2C5, O6N
+firmware revision 0x00000003
+I2C masters: Success, 6 handles
+  bus 0 mmio 0x04010000
+  bus 1 mmio 0x04020000
+  bus 3 mmio 0x04040000
+  bus 5 mmio 0x04060000
+  bus 7 mmio 0x04080000
+  handle 5: not a CIX I2C path (type 1 sub 4)
+PdDxe protocol: Success
+  PD devices: 4
+  port 0: Success, orientation 1 NORMAL, mode 3 DP_D
+  port 1: Success, orientation 1 NORMAL, mode 4 DP_E
+  port 2: Success, orientation 1 NORMAL, mode 1 USB
+  port 3: Success, orientation 1 NORMAL, mode 4 DP_E
+  (fallback when the chip can't be read: PcdTypecPortDefaultModes {3,4,1,4}, orientation NORMAL)
+I2C5 0x51 reg 0x5f, try 1:  (0x8000000000000010)
+I2C5 0x51 reg 0x5f, try 2:  (0x8000000000000010)
+I2C5 0x51 reg 0x5f, try 3:  (0x8000000000000010)
+I2C5 scan 0x08-0x77 (1-byte read): none
+I2C7 scan 0x08-0x77 (1-byte read): 0c 50 51 52 53 54 55 56 57 72
+I2C5 registers @0x04060000: 00=00006d0f 04=00000000 08=00000077 10=00000000 14=00000000 18=00000000 1c=000000ff 20=000002ff 24=00000000 28=00000000 2c=00000000
+I2C7 registers @0x04080000: 00=00006d0f 04=00000000 08=00000077 10=00000000 14=00000000 18=00000000 1c=000000ff 20=000002ff 24=00000000 28=00000000 2c=00000000
