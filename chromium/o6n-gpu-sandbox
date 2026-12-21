@@ -1,0 +1,9 @@
+# Sourced by Gentoo's chromium-launcher.sh (every file in /etc/chromium/ is).
+# Mesa's shader disk cache starts worker threads while Chromium's GPU process
+# initialises GL; with them running Chromium skips its seccomp sandbox
+# ("InitializeSandbox() called with multiple threads", chrome://gpu:
+# Sandboxed false). Without Mesa's own cache those threads start later, and
+# shaders are still cached through Chromium's cache (EGL_ANDROID_blob_cache).
+# Needs Mesa with both patches from patches/media-libs/mesa-26.3.1/, or the
+# GPU process stays unsandboxed (u_trace thread) or crashes (SCHED_BATCH).
+export MESA_SHADER_CACHE_DISABLE=true

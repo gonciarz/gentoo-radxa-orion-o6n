@@ -46,6 +46,23 @@ emerge --ask --changed-use media-libs/mesa dev-util/clinfo
 
 `clinfo -l` must list `Mali-G720-Immortalis MC10 (Panfrost)` under `rusticl`. rusticl still warns that its libclc isn't Mesa's patched one; the warning stays, the patch is enough.
 
+### Chromium's GPU sandbox with Mesa (optional)
+
+Chromium sandboxes its GPU process only while that process has a single thread. With Mesa 26.3 it never has: Mesa's GPU-trace queue (`traceq`) and shader-cache queue (`disk$`) are already running, so Chromium logs `InitializeSandbox() called with multiple threads in process gpu-process` and goes on without the sandbox (`chrome://gpu`: `Sandboxed: false`). This needs three changes:
+
+- `mesa-26.3.1-u_trace-lazy-queue.patch`: starts the trace queue only when a trace is switched on; taken from Mesa's `main` ([4ce2a7e9](https://gitlab.freedesktop.org/mesa/mesa/-/commit/4ce2a7e970ae84bc8cd61582f6bbc3cea5a7bbe3)), not in any release yet.
+- `MESA_SHADER_CACHE_DISABLE=true` for Chromium only, from the file `chromium/o6n-gpu-sandbox`: Mesa's shader-cache queue then starts after the sandbox. Shaders are still cached, through Chromium's own cache. Don't set it system-wide: every other GL, Vulkan and OpenCL program would compile its shaders at every start.
+- `mesa-26.3.1-u_queue-self-priority.patch`: each Mesa worker thread lowers its own priority. Before, the creating thread did it, which the sandbox refuses, and the GPU process was killed (`seccomp-bpf failure in syscall nr=0x77`).
+
+```bash
+mkdir -p /etc/portage/patches/media-libs
+cp -r /var/db/repos/o6n/patches/media-libs/mesa-26.3.1 /etc/portage/patches/media-libs/
+emerge --ask --oneshot =media-libs/mesa-26.3.1
+install -m 644 /var/db/repos/o6n/chromium/o6n-gpu-sandbox /etc/chromium/
+```
+
+Restart Chromium. `chrome://gpu` must say `Sandboxed: true`, and videos still play on the VPU (tested with the `v4l2-linux-sandbox` patch from [vpu-setup.md](vpu-setup.md#chromium), which adds the VPU's device files to the sandbox; without it the VPU should be blocked, not tested yet). One loss: inside the sandbox, WebGPU has only its CPU renderer, because Chromium's list of allowed Vulkan driver files lacks Mesa's `panfrost_icd.aarch64.json`.
+
 ### Sound through HDMI and DisplayPort
 
 The board has no headphone jack; sound goes out through the HDMI and DisplayPort sockets (ALSA card `cix_sky1`, device 1 = HDMI, device 2 = DisplayPort). The kernel needs nothing extra; three pieces make it work:

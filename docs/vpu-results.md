@@ -101,7 +101,7 @@ The VPU driver aligns picture lines to 16 bytes. Mesa's Mali driver needs 64 whe
 
 ## Chromium
 
-`ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay) with the V4L2 decoder and the ten patches ([how](vpu-setup.md#chromium)), sandbox on, no start options.
+`ungoogled-chromium` from the [pf4public overlay](https://github.com/PF4Public/gentoo-overlay) with the V4L2 decoder and the ten patches ([how](vpu-setup.md#chromium)), no start options. These runs had the sandbox switched on, but with Mesa 26.3 Chromium's GPU process never actually ran sandboxed (see [Known problems](#known-problems)); the VPU inside a working sandbox is tested only for VP9 1080p so far.
 
 | Video | Result |
 |---|---|
@@ -181,4 +181,5 @@ H.264, HEVC, VP9 and JPEG also encode at 4K and 8K, VP8 at 4K.
 | **GTK 4 with Vulkan** can't use OpenGL textures from Mesa's Mali driver: the driver refuses to export them (`drmPrimeHandleToFD() failed` for every picture), and GTK copies each picture instead (78% of a core instead of 23% for Showtime with the VPU) | avoided for Showtime with the patch `gl-renderer` ([Showtime](vpu-setup.md#showtime)); other GTK 4 programs that pass OpenGL textures to GTK: start them with `GSK_RENDERER=ngl`; the cause, in Mesa, is open |
 | **VLC with `--codec=gstdecode,any`** leaves out the last 5–13 pictures | open; plain `vlc` isn't affected |
 | **VP8 made by the VPU** looks wrong in ffmpeg's own `vp8` decoder when it uses threads | an ffmpeg bug; `libvpx`, the VPU and `-threads 1` are right |
+| **Chromium's GPU process isn't sandboxed** with Mesa: Mesa has started worker threads before Chromium applies its sandbox, so Chromium skips it (`InitializeSandbox() called with multiple threads`, `chrome://gpu`: `Sandboxed: false`) | fixed with two Mesa patches and one variable ([steps](system-desktop.md#chromiums-gpu-sandbox-with-mesa-optional)); then the VPU works sandboxed (VP9 1080p tested), but WebGPU loses the Mali GPU: Chromium's sandbox doesn't allow PanVK's Vulkan driver file |
 | **Other boards** with the CIX P1 | not tested |
